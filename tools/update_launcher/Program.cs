@@ -9,7 +9,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("Luna Player Updater")]
 [assembly: System.Reflection.AssemblyDescription("Updater for Luna Player")]
 [assembly: System.Reflection.AssemblyProduct("Luna Player")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
 
 internal static class Program
 {
@@ -28,6 +28,7 @@ internal static class Program
             }
 
             WaitForProcessExit(processId, TimeSpan.FromSeconds(90));
+            string directoryToRelease = null;
 
             if (options.ContainsKey("source-file") ||
                 options.ContainsKey("target-file"))
@@ -72,6 +73,10 @@ internal static class Program
             }
 
             installDirectory = Path.GetFullPath(installDirectory);
+            directoryToRelease = installDirectory;
+            StopProcessesInDirectory(
+                directoryToRelease,
+                TimeSpan.FromSeconds(8));
             archive = Path.GetFullPath(archive);
             if (!File.Exists(archive))
             {
@@ -205,6 +210,83 @@ internal static class Program
         }
     }
 
+    private static void StopProcessesInDirectory(
+        string directory,
+        TimeSpan gracefulTimeout)
+    {
+        string normalizedDirectory = Path.GetFullPath(directory)
+            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        int currentProcessId = Process.GetCurrentProcess().Id;
+        DateTime deadline = DateTime.UtcNow + gracefulTimeout;
+
+        while (true)
+        {
+            var matches = new System.Collections.Generic.List<Process>();
+            foreach (Process process in Process.GetProcesses())
+            {
+                if (process.Id == currentProcessId)
+                {
+                    process.Dispose();
+                    continue;
+                }
+
+                try
+                {
+                    string executablePath = Path.GetFullPath(
+                        process.MainModule.FileName);
+                    if (executablePath.StartsWith(
+                            normalizedDirectory,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        matches.Add(process);
+                        continue;
+                    }
+                }
+                catch
+                {
+                    // Access can be denied for processes owned by another user.
+                }
+
+                process.Dispose();
+            }
+
+            if (matches.Count == 0)
+            {
+                return;
+            }
+
+            if (DateTime.UtcNow < deadline)
+            {
+                foreach (Process process in matches)
+                {
+                    process.Dispose();
+                }
+                Thread.Sleep(250);
+                continue;
+            }
+
+            foreach (Process process in matches)
+            {
+                try
+                {
+                    process.Kill();
+                    process.WaitForExit(5000);
+                }
+                catch
+                {
+                    // The directory retry loop will report any remaining lock.
+                }
+                finally
+                {
+                    process.Dispose();
+                }
+            }
+
+            Thread.Sleep(1000);
+            return;
+        }
+    }
+
     private static void CopyDirectory(string source, string destination)
     {
         Directory.CreateDirectory(destination);
@@ -235,7 +317,7 @@ internal static class Program
     private static void CopyFileWithRetry(string source, string target)
     {
         Exception lastError = null;
-        for (int attempt = 0; attempt < 80; attempt++)
+        for (int attempt = 0; attempt < 120; attempt++)
         {
             try
             {
@@ -258,7 +340,7 @@ internal static class Program
         string destination)
     {
         Exception lastError = null;
-        for (int attempt = 0; attempt < 80; attempt++)
+        for (int attempt = 0; attempt < 240; attempt++)
         {
             try
             {

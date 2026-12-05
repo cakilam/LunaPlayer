@@ -1,14 +1,14 @@
 {
     "version":  "1.1.4",
-    "publishedAt":  "2026-12-05T14:05:36.0226161Z",
-    "notes":  "Luna Player 1.1.4: refreshed neutral gray light UI, added edge-to-edge borderless glass playback with video aspect-fit window, click-to-reveal glass controls, native frame cleanup, and removed the duplicate background update progress card.",
+    "publishedAt":  "2026-12-05T14:46:21.1057644Z",
+    "notes":  "Luna Player 1.1.4: refreshed neutral gray light UI, added edge-to-edge borderless glass playback with video aspect-fit window, click-to-reveal glass controls, native frame cleanup, removed duplicate update progress card, and hardened the updater against locked helper processes.",
     "downloadUrl":  "LunaPlayer-Portable.zip",
-    "sha256":  "44091dfe05bd22132c0a25da35426ec58f0b55008dca079795e4af2e865f5f2e",
-    "archiveSize":  173285281,
+    "sha256":  "8f8745ee1dea47238573a773e51d0d170978acd9679ef9ff54b329e69bde3dfb",
+    "archiveSize":  173285897,
     "singleDownloadUrl":  "LunaPlayer-Single.exe",
-    "singleSha256":  "d565c4ec489a70227c200e93a2221efd440805cbb3ca0c680fb204c75b82a315",
-    "singleSize":  173351936,
+    "singleSha256":  "bc0488ef67bbe92bf79f7f9b6c7e7228f87a6d12776d7df898a7efb546d549aa",
+    "singleSize":  173352448,
     "installerDownloadUrl":  "LunaPlayer-Setup.exe",
-    "installerSha256":  "d4bd46bcaebe4e3a0cd57c191565b68f0eb81c71c77c55f979e1a18250d9d392",
-    "installerSize":  138606130
+    "installerSha256":  "6350bf397c0fa8549bbaa6e29f3854022f168686c0f4e412f051dc2780fe22c3",
+    "installerSize":  138603684
 }
