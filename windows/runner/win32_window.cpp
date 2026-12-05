@@ -314,6 +314,36 @@ void Win32Window::SetWindowBorderVisible(bool visible) {
   }
 }
 
+void Win32Window::SetGlassMode(bool glass_mode) {
+  if (window_handle_ == nullptr || glass_mode_ == glass_mode) {
+    return;
+  }
+
+  const LONG_PTR current_style =
+      GetWindowLongPtr(window_handle_, GWL_STYLE);
+  if (glass_mode) {
+    window_style_before_glass_ = current_style;
+    const LONG_PTR glass_style =
+        (current_style & (WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS)) |
+        WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
+    SetWindowLongPtr(window_handle_, GWL_STYLE, glass_style);
+  } else if (window_style_before_glass_ != 0) {
+    SetWindowLongPtr(window_handle_, GWL_STYLE, window_style_before_glass_);
+  }
+
+  glass_mode_ = glass_mode;
+  SetWindowPos(window_handle_, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
+  if (child_content_ != nullptr) {
+    RECT client = GetClientArea();
+    MoveWindow(child_content_, client.left, client.top,
+               client.right - client.left, client.bottom - client.top, TRUE);
+    UpdateWindowRegion(child_content_, false);
+  }
+  UpdateWindowRegion(window_handle_, false);
+}
+
 void Win32Window::SetRoundedCorners(bool rounded) {
   rounded_corners_ = rounded;
   if (window_handle_ != nullptr) {

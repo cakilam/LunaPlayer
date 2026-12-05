@@ -80,6 +80,20 @@ bool FlutterWindow::OnCreate() {
             show_border = *border;
           }
 
+          bool glass_mode = false;
+          const auto glass_it =
+              arguments->find(flutter::EncodableValue("glass"));
+          if (glass_it != arguments->end()) {
+            const bool* glass = std::get_if<bool>(&glass_it->second);
+            if (glass == nullptr) {
+              result->Error("invalid_arguments",
+                            "Expected boolean glass.");
+              return;
+            }
+            glass_mode = *glass;
+          }
+
+          SetGlassMode(glass_mode);
           SetRoundedCorners(*rounded);
           SetWindowBorderVisible(show_border);
           result->Success();

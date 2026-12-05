@@ -64,6 +64,9 @@ class Win32Window {
   // Toggles the native DWM border used outside fullscreen mode.
   void SetWindowBorderVisible(bool visible);
 
+  // Removes the native resize frame for edge-to-edge video playback.
+  void SetGlassMode(bool glass_mode);
+
  protected:
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that
@@ -115,6 +118,8 @@ class Win32Window {
   bool dark_mode_ = true;
   bool rounded_corners_ = true;
   bool border_visible_ = true;
+  bool glass_mode_ = false;
+  LONG_PTR window_style_before_glass_ = 0;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

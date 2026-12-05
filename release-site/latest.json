@@ -1,14 +1,14 @@
 {
-    "version":  "1.1.3",
-    "publishedAt":  "2026-12-05T09:04:53.8746947Z",
-    "notes":  "Luna Player 1.1.3: update dialog stays open during download, adds pause/resume with partial-file reuse, retries file-lock conflicts during installation, and improves update failure recovery.",
+    "version":  "1.1.4",
+    "publishedAt":  "2026-12-05T14:05:36.0226161Z",
+    "notes":  "Luna Player 1.1.4: refreshed neutral gray light UI, added edge-to-edge borderless glass playback with video aspect-fit window, click-to-reveal glass controls, native frame cleanup, and removed the duplicate background update progress card.",
     "downloadUrl":  "LunaPlayer-Portable.zip",
-    "sha256":  "f162f15c9894fdba82bbb80eacf70860227f3200723117979ff486afc5ec2b05",
-    "archiveSize":  173276407,
+    "sha256":  "44091dfe05bd22132c0a25da35426ec58f0b55008dca079795e4af2e865f5f2e",
+    "archiveSize":  173285281,
     "singleDownloadUrl":  "LunaPlayer-Single.exe",
-    "singleSha256":  "dc0cd79cc9f874977ce053fc0195d2fc01432c8371157218f54fe55156fe3016",
-    "singleSize":  173343232,
+    "singleSha256":  "d565c4ec489a70227c200e93a2221efd440805cbb3ca0c680fb204c75b82a315",
+    "singleSize":  173351936,
     "installerDownloadUrl":  "LunaPlayer-Setup.exe",
-    "installerSha256":  "77b97129120b2cfd6d20b43fe7d1703abfae93ad41c7aa28c4cb4ec86d7bcc28",
-    "installerSize":  138591676
+    "installerSha256":  "d4bd46bcaebe4e3a0cd57c191565b68f0eb81c71c77c55f979e1a18250d9d392",
+    "installerSize":  138606130
 }

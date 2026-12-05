@@ -213,6 +213,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _switchingAnime4k = false;
   bool _anime4kAppliedForCurrentMedia = false;
   bool _currentVideoIsLarge = false;
+  double? _videoAspectRatio;
   bool _restoreAnime4kAfterSuperResolution = true;
   bool _anime4kAutoPausedForLargeMedia = false;
   bool _aiSubtitlesEnabled = false;
@@ -232,11 +233,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _checkingUpdate = false;
   bool _installingUpdate = false;
   double? _updateProgress;
-  String _updateStatus = '';
   bool _controlsHovered = false;
   _InspectorTab _inspectorTab = _InspectorTab.playback;
   bool _isMaximized = false;
   bool _isFullscreen = false;
+  bool _isGlassPlayback = false;
+  Rect? _glassWindowAnchorBounds;
+  double _windowAspectRatioBeforeGlass = 0;
+  bool _windowMaximizedBeforeGlass = false;
+  bool _windowResizableBeforeGlass = true;
   bool _controlsVisible = true;
   DateTime? _controlsHoldUntil;
   Timer? _controlsTimer;
@@ -330,6 +335,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
           final displayHeight = swapDimensions ? width : height;
           if (!mounted) {
             return;
+          }
+          if (displayWidth != null &&
+              displayHeight != null &&
+              displayWidth > 0 &&
+              displayHeight > 0) {
+            final aspectRatio = displayWidth / displayHeight;
+            if (_videoAspectRatio == null ||
+                (_videoAspectRatio! - aspectRatio).abs() > 0.001) {
+              _videoAspectRatio = aspectRatio;
+              if (_isGlassPlayback) {
+                unawaited(_fitGlassWindowToAspectRatio());
+              }
+            }
           }
           if (displayWidth != null &&
               displayHeight != null &&
@@ -951,7 +969,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     setState(() {
       _checkingUpdate = true;
-      _updateStatus = '正在检查更新...';
     });
     try {
       final info = await _updateService.checkForUpdate(lunaPlayerVersion);
@@ -965,7 +982,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       setState(() {
         _installingUpdate = true;
         _updateProgress = null;
-        _updateStatus = '准备下载更新...';
       });
       final archive = await showDialog<File>(
         context: context,
@@ -978,7 +994,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
       setState(() {
         _updateProgress = 1;
-        _updateStatus = '正在启动更新程序...';
       });
       _aiSubtitleTimer?.cancel();
       _aiSubtitleService.dispose();
@@ -999,7 +1014,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
           _checkingUpdate = false;
           _installingUpdate = false;
           _updateProgress = null;
-          _updateStatus = '';
         });
       }
     }
@@ -1122,6 +1136,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _anime4kAutoPausedForLargeMedia = false;
       _anime4kAppliedForCurrentMedia = false;
       _currentVideoIsLarge = false;
+      _videoAspectRatio = null;
     });
     if (remember) {
       _remember(entry);
@@ -1828,7 +1843,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _toggleFullscreen() async {
     final next = !_isFullscreen;
     _window?.isFullScreen = next;
-    unawaited(_applyWindowChrome(fullscreen: next));
+    unawaited(
+      _applyWindowChrome(fullscreen: next, glassPlayback: _isGlassPlayback),
+    );
     if (mounted) {
       if (next) {
         _controlsHoldUntil = null;
@@ -1841,14 +1858,114 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _applyWindowChrome({required bool fullscreen}) async {
+  Future<void> _toggleGlassPlayback() async {
+    if (_currentMedia == null) {
+      return;
+    }
+    final next = !_isGlassPlayback;
+    if (next) {
+      await _enterGlassWindow();
+    }
+    setState(() {
+      _isGlassPlayback = next;
+      _controlsVisible = next ? !_playing : true;
+    });
+    if (next) {
+      _controlsHoldUntil = null;
+      _cancelControlsTimer();
+    } else {
+      _scheduleControlsHide();
+    }
+    await _applyWindowChrome(fullscreen: _isFullscreen, glassPlayback: next);
+    if (!next) {
+      await _restoreWindowAfterGlass();
+    }
+  }
+
+  Future<void> _enterGlassWindow() async {
+    final window = _window;
+    if (window == null) {
+      return;
+    }
+    _glassWindowAnchorBounds = window.bounds.toRect();
+    _windowAspectRatioBeforeGlass = window.aspectRatio;
+    _windowMaximizedBeforeGlass = window.isMaximized;
+    _windowResizableBeforeGlass = window.isResizable;
+    if (window.isMaximized) {
+      window.unmaximize();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    }
+    window.minimumSize = const Size(320, 180).toNative();
+    window.aspectRatio = _videoAspectRatio ?? 16 / 9;
+    window.isResizable = true;
+    await _fitGlassWindowToAspectRatio();
+  }
+
+  Future<void> _fitGlassWindowToAspectRatio() async {
+    final window = _window;
+    final anchor = _glassWindowAnchorBounds;
+    final aspectRatio = _videoAspectRatio;
+    if (window == null || anchor == null || aspectRatio == null) {
+      return;
+    }
+    var width = anchor.width;
+    var height = width / aspectRatio;
+    if (height > anchor.height) {
+      height = anchor.height;
+      width = height * aspectRatio;
+    }
+    final fitted = Rect.fromCenter(
+      center: anchor.center,
+      width: width,
+      height: height,
+    );
+    window.bounds = fitted.toNative();
+  }
+
+  Future<void> _restoreWindowAfterGlass() async {
+    final window = _window;
+    if (window == null) {
+      return;
+    }
+    window.aspectRatio = _windowAspectRatioBeforeGlass;
+    window.minimumSize = const Size(900, 580).toNative();
+    window.isResizable = _windowResizableBeforeGlass;
+    final anchor = _glassWindowAnchorBounds;
+    if (anchor != null) {
+      window.bounds = anchor.toNative();
+    }
+    if (_windowMaximizedBeforeGlass) {
+      window.maximize();
+    }
+    _glassWindowAnchorBounds = null;
+  }
+
+  Future<void> _applyWindowChrome({
+    required bool fullscreen,
+    bool glassPlayback = false,
+  }) async {
+    final borderless = fullscreen || glassPlayback;
     try {
       await _windowChannel.invokeMethod<void>('setWindowChrome', {
-        'rounded': !fullscreen,
-        'showBorder': !fullscreen,
+        'rounded': !borderless,
+        'showBorder': !borderless,
+        'glass': glassPlayback,
       });
     } on PlatformException {
       // Window styling is optional when the platform channel is unavailable.
+    }
+  }
+
+  void _toggleGlassControls() {
+    if (!mounted) {
+      return;
+    }
+    final next = !_controlsVisible;
+    setState(() => _controlsVisible = next);
+    if (next) {
+      _scheduleControlsHide();
+    } else {
+      _cancelControlsTimer();
     }
   }
 
@@ -1929,11 +2046,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _controlsTimer = null;
   }
 
-  void _handlePointerActivity() {
+  void _handlePointerActivity({bool revealControls = true}) {
     if (!mounted) {
       return;
     }
-    if (!_controlsVisible) {
+    if (revealControls && !_controlsVisible) {
       setState(() => _controlsVisible = true);
     }
     _scheduleControlsHide();
@@ -2012,7 +2129,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
         (key == LogicalKeyboardKey.keyF ||
             key == LogicalKeyboardKey.f11 ||
             key == LogicalKeyboardKey.escape) &&
-        (key != LogicalKeyboardKey.escape || _isFullscreen)) {
+        (key != LogicalKeyboardKey.escape ||
+            _isFullscreen ||
+            _isGlassPlayback)) {
+      if (key == LogicalKeyboardKey.escape && _isGlassPlayback) {
+        unawaited(_toggleGlassPlayback());
+        return KeyEventResult.handled;
+      }
       _toggleFullscreen();
       return KeyEventResult.handled;
     }
@@ -2076,29 +2199,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = context.luma;
+    final usePlayerStage = _isFullscreen || _isGlassPlayback;
     return Focus(
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
-        backgroundColor: _isFullscreen
+        backgroundColor: usePlayerStage
             ? Colors.black
             : colors.background.withValues(alpha: 1),
-        body: _isFullscreen
-            ? _buildPlayerStage(fullscreen: true)
+        body: usePlayerStage
+            ? _buildPlayerStage(
+                fullscreen: _isFullscreen,
+                glassPlayback: _isGlassPlayback,
+              )
             : Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(_windowRadius),
                   border: Border.all(color: colors.borderSoft),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      colors.background,
-                      colors.panelSoft.withValues(alpha: 0.78),
-                      colors.background,
-                    ],
-                  ),
+                  color: colors.background,
                 ),
                 child: SafeArea(
                   child: Column(
@@ -2118,10 +2237,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       builder: (context, constraints) {
         final colors = context.luma;
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        final headerStart = Color.alphaBlend(
-          Colors.white.withValues(alpha: isDark ? 0.045 : 0.18),
-          colors.background.withValues(alpha: 0.9),
-        );
         final compactHeader = constraints.maxWidth < 1000;
         final showContext =
             constraints.maxWidth >= 1100 && _currentMedia != null;
@@ -2131,11 +2246,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
           height: compactHeader ? 62 : 66,
           padding: EdgeInsets.symmetric(horizontal: compactHeader ? 14 : 20),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [headerStart, colors.panelSoft.withValues(alpha: 0.72)],
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-            ),
+            color: isDark
+                ? Color.alphaBlend(
+                    Colors.white.withValues(alpha: 0.045),
+                    colors.background.withValues(alpha: 0.9),
+                  )
+                : colors.panel,
             border: Border(bottom: BorderSide(color: colors.borderSoft)),
           ),
           child: Row(
@@ -2358,16 +2474,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final sidePanelWidth = constraints.maxWidth >= 1480 ? 360.0 : 340.0;
         final edgePadding = compactWorkspace ? 12.0 : 18.0;
         return DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                context.luma.background.withValues(alpha: 0.78),
-                context.luma.panelSoft.withValues(alpha: 0.52),
-              ],
-            ),
-          ),
+          decoration: BoxDecoration(color: context.luma.background),
           child: Align(
             alignment: Alignment.center,
             child: SizedBox(
@@ -2404,41 +2511,92 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Widget _buildPlayerStage({bool fullscreen = false}) {
-    return _buildPlayerStageShell(fullscreen: fullscreen);
+  Widget _buildPlayerStage({
+    bool fullscreen = false,
+    bool glassPlayback = false,
+  }) {
+    return _buildPlayerStageShell(
+      fullscreen: fullscreen,
+      glassPlayback: glassPlayback,
+    );
   }
 
-  Widget _buildPlayerStageShell({required bool fullscreen}) {
+  Widget _buildPlayerStageShell({
+    required bool fullscreen,
+    required bool glassPlayback,
+  }) {
     final colors = context.luma;
-    final stageBase = fullscreen
+    final cinematic = fullscreen || glassPlayback;
+    final stageBase = cinematic
         ? Colors.black
         : colors.stageBackground.withValues(alpha: 1);
-    final stageFinish = fullscreen
-        ? Colors.black
-        : Color.alphaBlend(colors.panelSoft.withValues(alpha: 0.68), stageBase);
+    final playerControls = _PlayerControls(
+      position: _position,
+      duration: _duration,
+      playing: _playing,
+      volume: _volume,
+      rate: _rate,
+      seekPreview: _seekPreview,
+      interpolationEnabled: _interpolationEnabled,
+      switchingInterpolation: _switchingInterpolation,
+      fullscreen: _isFullscreen,
+      glassPlayback: glassPlayback,
+      lowPerformanceMode: _lowPerformanceMode,
+      onTogglePlayback: _togglePlayback,
+      onSeek: _seekTo,
+      onSeekBy: _seekBy,
+      onVolumeChanged: _setVolume,
+      onToggleMute: _toggleMute,
+      onRateChanged: _setRate,
+      onSeekPreview: _requestSeekPreview,
+      onSeekPreviewExit: _clearSeekPreview,
+      onToggleInterpolation: _toggleInterpolation,
+      onToggleGlassPlayback: _toggleGlassPlayback,
+      onToggleFullscreen: _toggleFullscreen,
+    );
+    final themedPlayerControls = glassPlayback
+        ? Theme(
+            data: Theme.of(context).copyWith(
+              extensions: [
+                colors.copyWith(
+                  panel: const Color(0xFF12171C),
+                  panelRaised: const Color(0xFF1A2027),
+                  panelSoft: const Color(0xFF14191E),
+                  border: const Color(0x24FFFFFF),
+                  borderSoft: const Color(0x14FFFFFF),
+                  textPrimary: const Color(0xFFF7FAFC),
+                  textSecondary: const Color(0xFFC8D0D8),
+                  textMuted: const Color(0xFF8D98A4),
+                  controlBackground: const Color(0xE612171C),
+                  controlTextPrimary: const Color(0xFFF7FAFC),
+                  controlTextSecondary: const Color(0xFFC8D0D8),
+                  controlBorder: const Color(0x24FFFFFF),
+                  overlayBackground: const Color(0xF20B0F13),
+                ),
+              ],
+            ),
+            child: playerControls,
+          )
+        : playerControls;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [stageBase, stageFinish],
-        ),
+        color: stageBase,
         borderRadius: BorderRadius.zero,
-        border: fullscreen
+        border: cinematic
             ? null
-            : Border.all(color: colors.border.withValues(alpha: 0.72)),
-        boxShadow: fullscreen
+            : Border.all(color: colors.border.withValues(alpha: 0.88)),
+        boxShadow: cinematic
             ? null
             : [
                 BoxShadow(
                   color: Colors.black.withValues(
                     alpha: Theme.of(context).brightness == Brightness.light
-                        ? 0.11
+                        ? 0.07
                         : 0.34,
                   ),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
                 ),
               ],
       ),
@@ -2448,11 +2606,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: MouseRegion(
               child: Listener(
                 behavior: HitTestBehavior.opaque,
-                onPointerMove: (_) => _handlePointerActivity(),
-                onPointerSignal: (_) => _handlePointerActivity(),
+                onPointerMove: (_) =>
+                    _handlePointerActivity(revealControls: !glassPlayback),
+                onPointerSignal: (_) =>
+                    _handlePointerActivity(revealControls: !glassPlayback),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _currentMedia == null ? null : _handleStageTap,
+                  onTap: _currentMedia == null
+                      ? null
+                      : glassPlayback
+                      ? _toggleGlassControls
+                      : _handleStageTap,
                   onSecondaryTapDown: _showStageContextMenu,
                   onDoubleTap: _toggleFullscreen,
                   child: Stack(
@@ -2463,8 +2627,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           child: Video(
                             controller: _videoController,
                             controls: NoVideoControls,
-                            fit: BoxFit.contain,
-                            fill: fullscreen
+                            fit: glassPlayback ? BoxFit.cover : BoxFit.contain,
+                            fill: cinematic
                                 ? Colors.black
                                 : Theme.of(context).brightness ==
                                       Brightness.light
@@ -2485,19 +2649,43 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       if (_currentMedia != null)
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black.withValues(alpha: 0.34),
-                                    Colors.transparent,
-                                    Colors.transparent,
-                                    Colors.black.withValues(alpha: 0.86),
-                                  ],
-                                  stops: const [0, 0.16, 0.62, 1],
+                            child: AnimatedOpacity(
+                              opacity: _controlsVisible ? 1 : 0,
+                              duration: const Duration(milliseconds: 180),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.transparent,
+                                      Colors.black.withValues(alpha: 0.58),
+                                    ],
+                                    stops: const [0.58, 1],
+                                  ),
                                 ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (glassPlayback && _currentMedia != null)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          child: IgnorePointer(
+                            ignoring: !_controlsVisible,
+                            child: AnimatedOpacity(
+                              opacity: _controlsVisible ? 1 : 0,
+                              duration: const Duration(milliseconds: 180),
+                              child: _GlassPlaybackHeader(
+                                window: _window,
+                                title: _currentMedia!.title,
+                                playing: _playing,
+                                onExitGlassPlayback: _toggleGlassPlayback,
+                                onMinimize: _minimizeWindow,
+                                onToggleMaximize: _toggleMaximizeWindow,
+                                onClose: _closeWindow,
                               ),
                             ),
                           ),
@@ -2524,29 +2712,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             onClose: () => _setPlaybackStatsVisible(false),
                           ),
                         ),
-                      if (_downloading || _installingUpdate)
+                      if (_downloading)
                         Positioned(
                           right: 18,
                           top: 90,
                           width: 276,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_downloading)
-                                _DownloadTaskCard(
-                                  title: _downloadTitle,
-                                  status: _downloadStatus,
-                                  progress: _downloadProgress,
-                                  onCancel: _downloadService.cancel,
-                                ),
-                              if (_downloading && _installingUpdate)
-                                const SizedBox(height: 8),
-                              if (_installingUpdate)
-                                _UpdateTaskCard(
-                                  status: _updateStatus,
-                                  progress: _updateProgress,
-                                ),
-                            ],
+                          child: _DownloadTaskCard(
+                            title: _downloadTitle,
+                            status: _downloadStatus,
+                            progress: _downloadProgress,
+                            onCancel: _downloadService.cancel,
                           ),
                         ),
                       if (_switchingExperimentalInterpolation ||
@@ -2581,9 +2756,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         ),
                       if (_currentMedia != null)
                         Positioned(
-                          left: fullscreen ? 16 : 12,
-                          right: fullscreen ? 16 : 12,
-                          bottom: fullscreen ? 16 : 12,
+                          left: glassPlayback
+                              ? 20
+                              : fullscreen
+                              ? 16
+                              : 12,
+                          right: glassPlayback
+                              ? 20
+                              : fullscreen
+                              ? 16
+                              : 12,
+                          bottom: glassPlayback
+                              ? 18
+                              : fullscreen
+                              ? 16
+                              : 12,
                           child: AnimatedSlide(
                             offset: _controlsVisible
                                 ? Offset.zero
@@ -2598,29 +2785,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 child: MouseRegion(
                                   onEnter: (_) => _handleControlsHover(true),
                                   onExit: (_) => _handleControlsHover(false),
-                                  child: _PlayerControls(
-                                    position: _position,
-                                    duration: _duration,
-                                    playing: _playing,
-                                    volume: _volume,
-                                    rate: _rate,
-                                    seekPreview: _seekPreview,
-                                    interpolationEnabled: _interpolationEnabled,
-                                    switchingInterpolation:
-                                        _switchingInterpolation,
-                                    fullscreen: _isFullscreen,
-                                    lowPerformanceMode: _lowPerformanceMode,
-                                    onTogglePlayback: _togglePlayback,
-                                    onSeek: _seekTo,
-                                    onSeekBy: _seekBy,
-                                    onVolumeChanged: _setVolume,
-                                    onToggleMute: _toggleMute,
-                                    onRateChanged: _setRate,
-                                    onSeekPreview: _requestSeekPreview,
-                                    onSeekPreviewExit: _clearSeekPreview,
-                                    onToggleInterpolation: _toggleInterpolation,
-                                    onToggleFullscreen: _toggleFullscreen,
-                                  ),
+                                  child: glassPlayback
+                                      ? Center(
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 780,
+                                            ),
+                                            child: themedPlayerControls,
+                                          ),
+                                        )
+                                      : themedPlayerControls,
                                 ),
                               ),
                             ),
@@ -2631,11 +2805,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         AnimatedPositioned(
                           duration: const Duration(milliseconds: 220),
                           curve: Curves.easeOutCubic,
-                          left: fullscreen ? 44 : 30,
-                          right: fullscreen ? 44 : 30,
+                          left: fullscreen || glassPlayback ? 44 : 30,
+                          right: fullscreen || glassPlayback ? 44 : 30,
                           bottom: _controlsVisible
-                              ? (fullscreen ? 118 : 112)
-                              : (fullscreen ? 36 : 28),
+                              ? (glassPlayback
+                                    ? 124
+                                    : fullscreen
+                                    ? 118
+                                    : 112)
+                              : (fullscreen || glassPlayback ? 36 : 28),
                           child: IgnorePointer(
                             child: Center(
                               child: Container(
@@ -2758,11 +2936,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [panelStart, colors.panelSoft.withValues(alpha: 0.68)],
-          ),
+          color: isDark ? null : colors.panel,
+          gradient: isDark
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    panelStart,
+                    colors.panelSoft.withValues(alpha: 0.68),
+                  ],
+                )
+              : null,
           borderRadius: BorderRadius.circular(_panelRadius),
           border: Border.all(color: colors.border.withValues(alpha: 0.7)),
           boxShadow: [
@@ -2820,11 +3004,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ),
                     const Spacer(),
                     _StatusPill(
-                      icon: _playing
+                      icon: _currentMedia == null
+                          ? Icons.radio_button_checked_rounded
+                          : _playing
                           ? Icons.graphic_eq_rounded
                           : Icons.pause_rounded,
-                      label: _playing ? 'PLAYING' : 'PAUSED',
-                      color: _playing ? colors.mint : colors.textMuted,
+                      label: _currentMedia == null
+                          ? 'READY'
+                          : _playing
+                          ? 'PLAYING'
+                          : 'PAUSED',
+                      color: _currentMedia == null
+                          ? colors.mint
+                          : _playing
+                          ? colors.mint
+                          : colors.textMuted,
                     ),
                   ],
                 ),
@@ -2989,38 +3183,7 @@ class _EmptyStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showWordmark = Theme.of(context).brightness == Brightness.light;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        CustomPaint(
-          painter: _StageGridPainter(colors),
-          child: const SizedBox.expand(),
-        ),
-        if (showWordmark)
-          IgnorePointer(
-            child: Center(
-              child: FractionallySizedBox(
-                widthFactor: 0.82,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    'Luna',
-                    style: TextStyle(
-                      fontFamily: 'DancingScript',
-                      fontSize: 196,
-                      height: 0.95,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0,
-                      color: colors.ink.withValues(alpha: 0.07),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
+    return ColoredBox(color: colors.stageBackground);
   }
 }
 
@@ -3359,57 +3522,107 @@ class _DownloadTaskCard extends StatelessWidget {
   }
 }
 
-class _UpdateTaskCard extends StatelessWidget {
-  const _UpdateTaskCard({required this.status, required this.progress});
+class _GlassPlaybackHeader extends StatelessWidget {
+  const _GlassPlaybackHeader({
+    required this.window,
+    required this.title,
+    required this.playing,
+    required this.onExitGlassPlayback,
+    required this.onMinimize,
+    required this.onToggleMaximize,
+    required this.onClose,
+  });
 
-  final String status;
-  final double? progress;
+  final Window? window;
+  final String title;
+  final bool playing;
+  final VoidCallback onExitGlassPlayback;
+  final VoidCallback onMinimize;
+  final VoidCallback onToggleMaximize;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.luma;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.controlBackground.withValues(alpha: 0.94),
-        borderRadius: BorderRadius.circular(_cardRadius),
-        border: Border.all(color: colors.controlBorder),
-        boxShadow: const [BoxShadow(color: Color(0x44000000), blurRadius: 16)],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.system_update_rounded, size: 16, color: colors.mint),
-              const SizedBox(width: 7),
-              Text(
-                'Luna Player 更新',
-                style: TextStyle(
-                  color: colors.controlTextPrimary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
+    final glassColors = colors.copyWith(
+      panelRaised: const Color(0x66151B20),
+      border: const Color(0x24FFFFFF),
+      borderSoft: const Color(0x14FFFFFF),
+      textPrimary: const Color(0xFFF7FAFC),
+      textSecondary: const Color(0xFFD3D9DF),
+      textMuted: const Color(0xFF9AA4AE),
+    );
+    return Theme(
+      data: Theme.of(context).copyWith(extensions: [glassColors]),
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            height: 54,
+            padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xB30D1115), Color(0x8A080B0E)],
               ),
-            ],
+              border: Border(
+                bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DragToMoveArea(
+                    window: window,
+                    child: Row(
+                      children: [
+                        const LumaMark(size: 24),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFFF7FAFC),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: playing
+                                ? const Color(0xFF64E0BE)
+                                : const Color(0xFF9AA4AE),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: onExitGlassPlayback,
+                  tooltip: '退出玻璃播放',
+                  icon: const Icon(Icons.blur_off_rounded, size: 18),
+                  color: const Color(0xFFD3D9DF),
+                ),
+                const SizedBox(width: 4),
+                _WindowControls(
+                  maximized: window?.isMaximized ?? false,
+                  onMinimize: onMinimize,
+                  onToggleMaximize: onToggleMaximize,
+                  onClose: onClose,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 7),
-          Text(
-            status,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: colors.controlTextSecondary, fontSize: 9),
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: progress,
-            minHeight: 4,
-            borderRadius: BorderRadius.circular(2),
-            backgroundColor: colors.controlBorder,
-            color: colors.mint,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -3726,6 +3939,7 @@ class _PlayerControls extends StatefulWidget {
     required this.interpolationEnabled,
     required this.switchingInterpolation,
     required this.fullscreen,
+    required this.glassPlayback,
     required this.lowPerformanceMode,
     required this.onTogglePlayback,
     required this.onSeek,
@@ -3736,6 +3950,7 @@ class _PlayerControls extends StatefulWidget {
     required this.onSeekPreview,
     required this.onSeekPreviewExit,
     required this.onToggleInterpolation,
+    required this.onToggleGlassPlayback,
     required this.onToggleFullscreen,
   });
 
@@ -3748,6 +3963,7 @@ class _PlayerControls extends StatefulWidget {
   final bool interpolationEnabled;
   final bool switchingInterpolation;
   final bool fullscreen;
+  final bool glassPlayback;
   final bool lowPerformanceMode;
   final VoidCallback onTogglePlayback;
   final ValueChanged<Duration> onSeek;
@@ -3758,6 +3974,7 @@ class _PlayerControls extends StatefulWidget {
   final ValueChanged<Duration> onSeekPreview;
   final VoidCallback onSeekPreviewExit;
   final VoidCallback onToggleInterpolation;
+  final VoidCallback onToggleGlassPlayback;
   final VoidCallback onToggleFullscreen;
 
   @override
@@ -3822,16 +4039,20 @@ class _PlayerControlsState extends State<_PlayerControls> {
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 680;
         final veryCompact = constraints.maxWidth < 420;
-        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final isDark =
+            widget.glassPlayback ||
+            Theme.of(context).brightness == Brightness.dark;
         final glassGradient = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: isDark
+          colors: widget.glassPlayback
+              ? const [Color(0xD9202832), Color(0xF20A0E12)]
+              : isDark
               ? const [Color(0xF21A232B), Color(0xF210161C), Color(0xF2070B0F)]
               : const [Color(0xF2FFFFFF), Color(0xF2FFFFFF), Color(0xF2FFFFFF)],
-          stops: const [0, 0.48, 1],
+          stops: widget.glassPlayback ? const [0, 1] : const [0, 0.48, 1],
         );
-        const glassRadius = 14.0;
+        final glassRadius = widget.glassPlayback ? 16.0 : 14.0;
         return Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(glassRadius),
@@ -3992,6 +4213,19 @@ class _PlayerControlsState extends State<_PlayerControls> {
                             tooltip: '静音',
                             onPressed: widget.onToggleMute,
                           ),
+                        if (!veryCompact &&
+                            (!widget.fullscreen || widget.glassPlayback)) ...[
+                          const SizedBox(width: 5),
+                          _RoundControl(
+                            icon: widget.glassPlayback
+                                ? Icons.blur_off_rounded
+                                : Icons.blur_on_rounded,
+                            tooltip: widget.glassPlayback
+                                ? '退出玻璃播放'
+                                : '无边框玻璃播放',
+                            onPressed: widget.onToggleGlassPlayback,
+                          ),
+                        ],
                         const SizedBox(width: 5),
                         _RoundControl(
                           icon: widget.fullscreen
@@ -5739,34 +5973,5 @@ class _MiniTag extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _StageGridPainter extends CustomPainter {
-  const _StageGridPainter(this.colors);
-
-  final LumaColors colors;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final background = Paint()
-      ..color = colors.stageBackground.withValues(alpha: 1);
-    canvas.drawRect(Offset.zero & size, background);
-
-    final grid = Paint()
-      ..color = colors.stageGrid.withValues(alpha: 0.72)
-      ..strokeWidth = 1;
-    const gap = 56.0;
-    for (double x = 0; x <= size.width; x += gap) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    for (double y = 0; y <= size.height; y += gap) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _StageGridPainter oldDelegate) {
-    return oldDelegate.colors != colors;
   }
 }
