@@ -1,12 +1,13 @@
 # Luna Player
 
 一个面向 Windows 的轻量 Flutter 视频播放器。界面使用深色工作台布局，播放内核基于
-`media_kit` / libmpv，可直接播放本地视频和 HTTP/HTTPS 的 `m3u8` 流。
+`media_kit` / libmpv，可直接播放本地视频和 HTTP/HTTPS 的 `m3u8` / `m4s` 媒体。
 
 ## 功能
 
-- 本地视频：MP4、MKV、WEBM、MOV、AVI、M4V、TS、FLV、WMV、M3U8
-- 网络播放：HTTP / HTTPS，包含 HLS 直播与点播
+- 本地视频：MP4、MKV、WEBM、MOV、AVI、M4V、TS、FLV、WMV、M3U8、M4S
+- 网络播放：HTTP / HTTPS，包含 HLS 直播与点播、M4S 直链，以及 Bilibili 视频页自动解析
+- 分离音视频：支持为 M4S 视频轨追加独立音频轨，Bilibili 页面会自动配对视频轨与音频轨
 - 自研播放控制：播放/暂停、进度、音量、倍速、±10 秒、全屏
 - 单击视频画面播放/暂停，双击进入或退出全屏
 - MEMC 平滑插帧：使用 libmpv 内建插值与显示同步，适用于本地和网络视频

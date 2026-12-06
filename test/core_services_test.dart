@@ -49,6 +49,33 @@ void main() {
       expect(progress.last, 1);
     });
 
+    test('preserves the m4s extension on direct downloads', () async {
+      final payload = Uint8List.fromList(
+        List<int>.generate(1024, (i) => i % 251),
+      );
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType('video', 'mp4');
+        request.response.contentLength = payload.length;
+        request.response.add(payload);
+        await request.response.close();
+      });
+      final outputDirectory = await Directory.systemTemp.createTemp(
+        'luna-download-m4s-test-',
+      );
+      addTearDown(() => outputDirectory.delete(recursive: true));
+      final service = MediaDownloadService();
+
+      final result = await service.download(
+        source: 'http://127.0.0.1:${server.port}/chunk-0001.m4s',
+        title: 'chunk-0001.m4s',
+        outputDirectory: outputDirectory.path,
+        onProgress: (_, _) {},
+      );
+
+      expect(result.path.toLowerCase(), endsWith('.m4s'));
+      expect(await File(result.path).readAsBytes(), payload);
+    });
+
     test('removes the partial file after cancellation', () async {
       final firstChunk = Uint8List(256 * 1024);
       final holdResponse = Completer<void>();

@@ -46,6 +46,12 @@ void main() {
         validateNetworkMediaAddress('http://192.168.1.4:8080/live.m3u8'),
         isNull,
       );
+      expect(
+        validateNetworkMediaAddress(
+          'https://cdn.example.com/video/chunk-0001.m4s?token=abc',
+        ),
+        isNull,
+      );
     });
 
     test('rejects empty, relative, and unsupported URLs', () {

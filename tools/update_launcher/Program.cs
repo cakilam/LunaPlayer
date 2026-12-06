@@ -9,7 +9,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("Luna Player Updater")]
 [assembly: System.Reflection.AssemblyDescription("Updater for Luna Player")]
 [assembly: System.Reflection.AssemblyProduct("Luna Player")]
-[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
 
 internal static class Program
 {
@@ -18,6 +18,9 @@ internal static class Program
     {
         try
         {
+            // The updater is often launched from the install directory. Keeping
+            // that as the current directory prevents any directory-level move.
+            Directory.SetCurrentDirectory(Path.GetTempPath());
             var options = ParseArguments(args);
             string pidText;
             int processId;
@@ -28,7 +31,6 @@ internal static class Program
             }
 
             WaitForProcessExit(processId, TimeSpan.FromSeconds(90));
-            string directoryToRelease = null;
 
             if (options.ContainsKey("source-file") ||
                 options.ContainsKey("target-file"))
@@ -73,9 +75,8 @@ internal static class Program
             }
 
             installDirectory = Path.GetFullPath(installDirectory);
-            directoryToRelease = installDirectory;
             StopProcessesInDirectory(
-                directoryToRelease,
+                installDirectory,
                 TimeSpan.FromSeconds(8));
             archive = Path.GetFullPath(archive);
             if (!File.Exists(archive))
@@ -89,9 +90,8 @@ internal static class Program
                 ".luna-update-" + Guid.NewGuid().ToString("N"));
             string extractDirectory = Path.Combine(updateRoot, "extract");
             string archiveCopy = Path.Combine(updateRoot, "update.zip");
-            string backupDirectory = installDirectory + ".backup-" +
-                DateTime.Now.ToString("yyyyMMddHHmmss");
-            bool movedExisting = false;
+            string backupDirectory = Path.Combine(updateRoot, "backup");
+            var appliedFiles = new System.Collections.Generic.List<AppliedFile>();
             try
             {
                 Directory.CreateDirectory(extractDirectory);
@@ -99,13 +99,11 @@ internal static class Program
                 ZipFile.ExtractToDirectory(archiveCopy, extractDirectory);
                 string sourceDirectory = ResolveSourceDirectory(extractDirectory);
 
-                if (Directory.Exists(installDirectory))
-                {
-                    MoveDirectoryWithRetry(installDirectory, backupDirectory);
-                    movedExisting = true;
-                }
-                CopyDirectory(sourceDirectory, installDirectory);
-                PreserveInstallerFiles(backupDirectory, installDirectory);
+                ApplyUpdateInPlace(
+                    sourceDirectory,
+                    installDirectory,
+                    backupDirectory,
+                    appliedFiles);
 
                 string executablePath = Path.Combine(
                     installDirectory,
@@ -124,23 +122,13 @@ internal static class Program
                     UseShellExecute = true
                 });
 
-                TryDeleteDirectory(backupDirectory);
                 TryDeleteDirectory(updateRoot);
                 TryDeleteFile(archive);
                 return 0;
             }
             catch
             {
-                if (movedExisting)
-                {
-                    TryDeleteDirectory(installDirectory);
-                    if (Directory.Exists(backupDirectory))
-                    {
-                        MoveDirectoryWithRetry(
-                            backupDirectory,
-                            installDirectory);
-                    }
-                }
+                RollbackAppliedFiles(appliedFiles);
                 TryDeleteDirectory(updateRoot);
                 throw;
             }
@@ -287,41 +275,98 @@ internal static class Program
         }
     }
 
-    private static void CopyDirectory(string source, string destination)
+    private sealed class AppliedFile
     {
-        Directory.CreateDirectory(destination);
+        public string TargetPath;
+        public string BackupPath;
+        public bool Existed;
+    }
+
+    private static void ApplyUpdateInPlace(
+        string sourceDirectory,
+        string installDirectory,
+        string backupDirectory,
+        System.Collections.Generic.List<AppliedFile> appliedFiles)
+    {
+        string installRoot = Path.GetFullPath(installDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        Directory.CreateDirectory(installDirectory);
+
         foreach (string directory in Directory.GetDirectories(
-                     source,
+                     sourceDirectory,
                      "*",
                      SearchOption.AllDirectories))
         {
-            Directory.CreateDirectory(
-                Path.Combine(
-                    destination,
-                    directory.Substring(source.Length)
-                        .TrimStart(Path.DirectorySeparatorChar)));
-        }
-        foreach (string file in Directory.GetFiles(
-                     source,
-                     "*",
-                     SearchOption.AllDirectories))
-        {
-            string relative = file.Substring(source.Length)
+            string relative = directory.Substring(sourceDirectory.Length)
                 .TrimStart(Path.DirectorySeparatorChar);
-            string target = Path.Combine(destination, relative);
+            string target = ResolveTargetPath(installRoot, relative);
+            Directory.CreateDirectory(target);
+        }
+
+        foreach (string sourceFile in Directory.GetFiles(
+                     sourceDirectory,
+                     "*",
+                     SearchOption.AllDirectories))
+        {
+            string relative = sourceFile.Substring(sourceDirectory.Length)
+                .TrimStart(Path.DirectorySeparatorChar);
+            string target = ResolveTargetPath(installRoot, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target));
-            CopyFileWithRetry(file, target);
+
+            if (File.Exists(target))
+            {
+                string backup = Path.Combine(backupDirectory, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(backup));
+                ReplaceFileWithRetry(sourceFile, target, backup);
+                appliedFiles.Add(new AppliedFile
+                {
+                    TargetPath = target,
+                    BackupPath = backup,
+                    Existed = true
+                });
+            }
+            else
+            {
+                MoveFileWithRetry(sourceFile, target);
+                appliedFiles.Add(new AppliedFile
+                {
+                    TargetPath = target,
+                    BackupPath = null,
+                    Existed = false
+                });
+            }
         }
     }
 
-    private static void CopyFileWithRetry(string source, string target)
+    private static string ResolveTargetPath(
+        string installRoot,
+        string relativePath)
+    {
+        string target = Path.GetFullPath(
+            Path.Combine(installRoot, relativePath));
+        if (!target.StartsWith(
+                installRoot,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                "The update contains an invalid file path.");
+        }
+        return target;
+    }
+
+    private static void ReplaceFileWithRetry(
+        string source,
+        string target,
+        string backup)
     {
         Exception lastError = null;
         for (int attempt = 0; attempt < 120; attempt++)
         {
             try
             {
-                File.Copy(source, target, true);
+                TryDeleteFile(backup);
+                ClearReadOnlyAttribute(target);
+                File.Replace(source, target, backup, true);
                 return;
             }
             catch (Exception exception)
@@ -331,20 +376,18 @@ internal static class Program
             }
         }
         throw new IOException(
-            "A file remained in use while applying the update.",
+            "A file remained in use while applying the update: " + target,
             lastError);
     }
 
-    private static void MoveDirectoryWithRetry(
-        string source,
-        string destination)
+    private static void MoveFileWithRetry(string source, string target)
     {
         Exception lastError = null;
-        for (int attempt = 0; attempt < 240; attempt++)
+        for (int attempt = 0; attempt < 120; attempt++)
         {
             try
             {
-                Directory.Move(source, destination);
+                File.Move(source, target);
                 return;
             }
             catch (Exception exception)
@@ -354,28 +397,68 @@ internal static class Program
             }
         }
         throw new IOException(
-            "The application directory remained in use while applying the update.",
+            "A new file could not be installed: " + target,
             lastError);
     }
 
-    private static void PreserveInstallerFiles(
-        string backupDirectory,
-        string destinationDirectory)
+    private static void RollbackAppliedFiles(
+        System.Collections.Generic.List<AppliedFile> appliedFiles)
     {
-        if (!Directory.Exists(backupDirectory))
+        for (int index = appliedFiles.Count - 1; index >= 0; index--)
         {
-            return;
-        }
+            AppliedFile applied = appliedFiles[index];
+            try
+            {
+                if (!applied.Existed)
+                {
+                    TryDeleteFile(applied.TargetPath);
+                    continue;
+                }
+                if (applied.BackupPath == null ||
+                    !File.Exists(applied.BackupPath))
+                {
+                    continue;
+                }
 
-        foreach (string file in Directory.GetFiles(
-                     backupDirectory,
-                     "unins*.*",
-                     SearchOption.TopDirectoryOnly))
+                if (File.Exists(applied.TargetPath))
+                {
+                    string rollbackBackup = applied.TargetPath +
+                        ".rollback-" + Guid.NewGuid().ToString("N");
+                    ReplaceFileWithRetry(
+                        applied.BackupPath,
+                        applied.TargetPath,
+                        rollbackBackup);
+                    TryDeleteFile(rollbackBackup);
+                }
+                else
+                {
+                    MoveFileWithRetry(
+                        applied.BackupPath,
+                        applied.TargetPath);
+                }
+            }
+            catch
+            {
+                // Keep remaining rollback entries moving if one file is locked.
+            }
+        }
+    }
+
+    private static void ClearReadOnlyAttribute(string path)
+    {
+        try
         {
-            File.Copy(
-                file,
-                Path.Combine(destinationDirectory, Path.GetFileName(file)),
-                true);
+            FileAttributes attributes = File.GetAttributes(path);
+            if ((attributes & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(
+                    path,
+                    attributes & ~FileAttributes.ReadOnly);
+            }
+        }
+        catch
+        {
+            // File.Replace will report the authoritative access error.
         }
     }
 

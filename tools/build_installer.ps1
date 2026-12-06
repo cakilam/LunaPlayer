@@ -1,6 +1,6 @@
 param(
     [string]$FlutterSdk = $env:FLUTTER_ROOT,
-    [string]$Version = "1.1.2",
+    [string]$Version = "",
     [string]$InnoCompiler,
     [switch]$SkipTests,
     [switch]$SkipBuild
@@ -9,6 +9,20 @@ param(
 $ErrorActionPreference = "Stop"
 $root = [System.IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 Set-Location $root
+
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $versionSource = Get-Content `
+        -LiteralPath (Join-Path $root "lib\core\app_version.dart") `
+        -Raw -Encoding UTF8
+    $versionMatch = [regex]::Match(
+        $versionSource,
+        "lunaPlayerVersion\s*=\s*'([^']+)'"
+    )
+    if (-not $versionMatch.Success) {
+        throw "Unable to read lunaPlayerVersion from app_version.dart."
+    }
+    $Version = $versionMatch.Groups[1].Value
+}
 
 if (-not $SkipBuild) {
     $folderBuild = Join-Path $PSScriptRoot "build_folder_portable.ps1"

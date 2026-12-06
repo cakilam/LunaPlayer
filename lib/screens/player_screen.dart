@@ -10,7 +10,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/ai_subtitle_service.dart';
+import '../core/bilibili_service.dart';
 import '../core/media_utils.dart';
+import '../core/player_preferences.dart';
 import '../core/download_service.dart';
 import '../core/ai_super_resolution_service.dart';
 import '../core/app_version.dart';
@@ -70,6 +72,28 @@ int _estimateSuperResolutionBytes({
   return frames * bytesPerFrame;
 }
 
+LumaColors _glassPanelColors(LumaColors colors) {
+  return colors.copyWith(
+    panel: const Color(0xE611171C),
+    panelRaised: const Color(0xF21A2229),
+    panelSoft: const Color(0xD9141B21),
+    border: const Color(0x38FFFFFF),
+    borderSoft: const Color(0x1FFFFFFF),
+    textPrimary: const Color(0xFFF7FAFC),
+    textSecondary: const Color(0xFFC8D0D8),
+    textMuted: const Color(0xFF8D98A4),
+    mint: const Color(0xFF6BE7C5),
+    mintSoft: const Color(0xB316372F),
+    amber: const Color(0xFFFFC66D),
+    danger: const Color(0xFFFF7B72),
+    controlBackground: const Color(0xE612171C),
+    controlTextPrimary: const Color(0xFFF7FAFC),
+    controlTextSecondary: const Color(0xFFC8D0D8),
+    controlBorder: const Color(0x38FFFFFF),
+    overlayBackground: const Color(0xF20B0F13),
+  );
+}
+
 const _videoExtensions = <String>[
   'mp4',
   'mkv',
@@ -81,6 +105,7 @@ const _videoExtensions = <String>[
   'flv',
   'wmv',
   'm3u8',
+  'm4s',
 ];
 
 const _subtitleExtensions = <String>['srt', 'ass', 'ssa', 'vtt'];
@@ -167,7 +192,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final _fps = ValueNotifier<double?>(null);
   final _seekPreview = ValueNotifier<_SeekPreviewState?>(null);
   final _playbackStats = ValueNotifier<_PlaybackStats?>(null);
+  final _compactInspectorRevision = ValueNotifier<int>(0);
   final _downloadService = MediaDownloadService();
+  final _bilibiliService = BilibiliService();
   final _aiSubtitleService = AiSubtitleService();
   final _aiSuperResolutionService = AiSuperResolutionService();
   final _experimentalInterpolationService = ExperimentalInterpolationService();
@@ -180,6 +207,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Window? _window;
   ListenerId? _windowListenerId;
   MediaEntry? _currentMedia;
+  // Keeps media_kit's HTTP header cache alive until audio-add opens the stream.
+  // ignore: unused_field
+  Media? _externalAudioMedia;
   String? _error;
   String? _subtitleTitle;
   String? _subtitleSource;
@@ -218,6 +248,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _anime4kAutoPausedForLargeMedia = false;
   bool _aiSubtitlesEnabled = false;
   bool _aiSubtitleBusy = false;
+  bool _subtitlesEnabled = true;
   String _aiSubtitleLanguage = 'zh';
   String? _aiSubtitleText;
   String? _lastAiSubtitleKey;
@@ -238,6 +269,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _isMaximized = false;
   bool _isFullscreen = false;
   bool _isGlassPlayback = false;
+  bool _preferredGlassPlayback = false;
+  bool _switchingGlassPlayback = false;
   Rect? _glassWindowAnchorBounds;
   double _windowAspectRatioBeforeGlass = 0;
   bool _windowMaximizedBeforeGlass = false;
@@ -250,10 +283,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _thumbnailDebounce;
   Timer? _aiSubtitleTimer;
   Timer? _anime4kApplyTimer;
+  Future<void>? _timelineScrubPause;
+  bool? _resumeAfterTimelineScrub;
 
   @override
   void initState() {
     super.initState();
+    _preferredGlassPlayback = PlayerPreferences.loadGlassPlayback();
     _player = Player(
       configuration: PlayerConfiguration(
         title: 'Luna Player',
@@ -273,6 +309,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await _applyMpvDefaults();
       if (initialSource != null && initialSource.isNotEmpty) {
         await _openSourceArgument(initialSource);
+      } else if (_preferredGlassPlayback && mounted) {
+        await _setGlassPlayback(true);
       }
     });
   }
@@ -624,19 +662,45 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _showNetworkDialog() async {
-    final address = await showDialog<String>(
+    final input = await showDialog<_NetworkAddressInput>(
       context: context,
       barrierColor: const Color(0xB3000000),
       builder: (context) => const _NetworkAddressDialog(),
     );
-    if (address == null || !mounted) {
+    if (input == null || !mounted) {
       return;
+    }
+    await _openNetworkInput(input);
+  }
+
+  Future<void> _openNetworkInput(_NetworkAddressInput input) async {
+    var source = input.address;
+    var audioSource = input.audioAddress;
+    var title = mediaTitleFromSource(source);
+    if (BilibiliService.isVideoPageUrl(source)) {
+      _showMessage('正在解析 Bilibili 视频...');
+      try {
+        final resolved = await _bilibiliService.resolve(source);
+        source = resolved.videoUrl;
+        audioSource = resolved.audioUrl;
+        title = resolved.title;
+      } on BilibiliException catch (error) {
+        _showMessage(error.message);
+        return;
+      } catch (error) {
+        _showMessage('Bilibili 视频解析失败：$error');
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
     }
     await _openMedia(
       MediaEntry(
-        title: mediaTitleFromSource(address),
-        source: address,
+        title: title,
+        source: source,
         kind: MediaKind.network,
+        audioSource: audioSource,
       ),
     );
   }
@@ -742,6 +806,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         setState(() {
           _subtitleTitle = title;
           _subtitleSource = trackUri;
+          _subtitlesEnabled = true;
         });
       }
     } catch (error) {
@@ -802,6 +867,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {
       _aiSubtitlesEnabled = true;
       _aiSubtitleBusy = false;
+      _subtitlesEnabled = true;
       _aiSubtitleText = null;
       _lastAiSubtitleKey = null;
       _aiSubtitleExpiresAt = null;
@@ -829,6 +895,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
     if (_aiSubtitlesEnabled) {
       unawaited(_refreshAiSubtitle());
+    }
+  }
+
+  Future<void> _toggleSubtitles() async {
+    if (_currentMedia == null) {
+      return;
+    }
+    _holdControlsVisible();
+    final next = !_subtitlesEnabled;
+    setState(() => _subtitlesEnabled = next);
+    try {
+      if (!next) {
+        await _player.setSubtitleTrack(SubtitleTrack.no());
+        return;
+      }
+      if (_aiSubtitlesEnabled) {
+        await _player.setSubtitleTrack(SubtitleTrack.no());
+        return;
+      }
+      final subtitleSource = _subtitleSource;
+      if (subtitleSource != null) {
+        await _player.setSubtitleTrack(
+          SubtitleTrack.uri(subtitleSource, title: _subtitleTitle),
+        );
+      } else {
+        await _player.setSubtitleTrack(SubtitleTrack.auto());
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _subtitlesEnabled = !next);
+      }
+      _showMessage('字幕开关切换失败：$error');
     }
   }
 
@@ -1107,6 +1205,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final playbackSource = entry.kind == MediaKind.local
         ? Uri.file(entry.source).toString()
         : entry.source;
+    _externalAudioMedia = null;
     _thumbnailService.clearCache();
     _anime4kApplyTimer?.cancel();
     if (_anime4kAppliedForCurrentMedia) {
@@ -1123,6 +1222,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _controlsVisible = true;
       _subtitleTitle = null;
       _subtitleSource = null;
+      _subtitlesEnabled = true;
       _aiSubtitleService.cancel();
       _aiSubtitleRequestSerial++;
       _aiSubtitleBusy = false;
@@ -1143,7 +1243,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     try {
-      await _player.open(Media(playbackSource), play: true);
+      final requestHeaders = entry.isNetwork
+          ? BilibiliService.headersForMediaUrl(playbackSource)
+          : null;
+      if (requestHeaders != null) {
+        await _player.stop();
+        await _setMpvProperty(
+          'http-header-fields',
+          requestHeaders.entries
+              .map((entry) => '${entry.key}: ${entry.value}')
+              .join(','),
+        );
+      }
+      await _player.open(
+        Media(playbackSource, httpHeaders: requestHeaders),
+        play: true,
+      );
+      final audioSource = entry.audioSource;
+      if (audioSource != null && audioSource.trim().isNotEmpty) {
+        try {
+          await _attachExternalAudio(audioSource.trim());
+        } catch (error) {
+          _showMessage('视频已打开，但音轨加载失败：$error');
+        }
+      }
+      if (_preferredGlassPlayback && !_isGlassPlayback && !_isFullscreen) {
+        await _setGlassPlayback(true);
+      }
       await _reapplyEnhancements();
       if (_showFps) {
         await _refreshFps();
@@ -1158,6 +1284,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _loadingMedia = false;
       });
     }
+  }
+
+  Future<void> _attachExternalAudio(String source) async {
+    final dynamic nativePlayer = _player.platform;
+    if (nativePlayer == null) {
+      throw StateError('播放器不支持外挂音轨');
+    }
+    final media = Media(
+      source,
+      httpHeaders: BilibiliService.headersForMediaUrl(source),
+    );
+    _externalAudioMedia = media;
+    await nativePlayer.command(<String>['audio-add', media.uri, 'select']);
+    for (var attempt = 0; attempt < 20; attempt++) {
+      if (_player.state.tracks.audio.isNotEmpty) {
+        debugPrint(
+          'Luna Player: external audio track loaded '
+          '(${_player.state.tracks.audio.length})',
+        );
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    throw StateError('音频轨没有加载');
   }
 
   Future<void> _reapplyEnhancements() async {
@@ -1183,6 +1333,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final uri = Uri.tryParse(source);
     final isNetwork =
         uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+    if (isNetwork && BilibiliService.isVideoPageUrl(source)) {
+      await _openNetworkInput(_NetworkAddressInput(address: source));
+      return;
+    }
     await _openMedia(
       MediaEntry(
         title: mediaTitleFromSource(source),
@@ -1216,6 +1370,44 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await _togglePlayback();
   }
 
+  Future<void> _beginTimelineScrub() {
+    if (_currentMedia == null) {
+      return Future<void>.value();
+    }
+    final pendingPause = _timelineScrubPause;
+    if (pendingPause != null) {
+      return pendingPause;
+    }
+    _resumeAfterTimelineScrub = _playing;
+    final pause = _player.pause();
+    _timelineScrubPause = pause;
+    return pause;
+  }
+
+  Future<void> _seekDuringTimelineScrub(Duration position) async {
+    await _beginTimelineScrub();
+    await _seekTo(position);
+  }
+
+  Future<void> _endTimelineScrub(Duration position) async {
+    if (_currentMedia == null) {
+      _timelineScrubPause = null;
+      _resumeAfterTimelineScrub = null;
+      return;
+    }
+    final resumePlayback = _resumeAfterTimelineScrub;
+    try {
+      await _beginTimelineScrub();
+      await _seekTo(position);
+    } finally {
+      _timelineScrubPause = null;
+      _resumeAfterTimelineScrub = null;
+      if (resumePlayback == true && _currentMedia != null) {
+        await _player.play();
+      }
+    }
+  }
+
   Future<void> _seekTo(Duration position) async {
     if (_currentMedia == null) {
       return;
@@ -1243,7 +1435,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         await nativePlayer.command([
           'seek',
           (clamped.inMilliseconds / 1000).toStringAsFixed(3),
-          'absolute+keyframes',
+          'absolute+exact',
         ]);
       } else {
         await _player.seek(clamped);
@@ -1859,26 +2051,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _toggleGlassPlayback() async {
-    if (_currentMedia == null) {
+    await _setGlassPlayback(!_isGlassPlayback);
+  }
+
+  Future<void> _setGlassPlayback(bool enabled) async {
+    if (_switchingGlassPlayback || _isGlassPlayback == enabled) {
       return;
     }
-    final next = !_isGlassPlayback;
-    if (next) {
-      await _enterGlassWindow();
-    }
-    setState(() {
-      _isGlassPlayback = next;
-      _controlsVisible = next ? !_playing : true;
-    });
-    if (next) {
+    _switchingGlassPlayback = true;
+    try {
+      if (enabled) {
+        await _enterGlassWindow();
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isGlassPlayback = enabled;
+        _controlsVisible = true;
+      });
+      _preferredGlassPlayback = enabled;
+      PlayerPreferences.saveGlassPlayback(enabled);
       _controlsHoldUntil = null;
       _cancelControlsTimer();
-    } else {
-      _scheduleControlsHide();
-    }
-    await _applyWindowChrome(fullscreen: _isFullscreen, glassPlayback: next);
-    if (!next) {
-      await _restoreWindowAfterGlass();
+      if (_playing) {
+        _scheduleControlsHide();
+      }
+      await _applyWindowChrome(
+        fullscreen: _isFullscreen,
+        glassPlayback: enabled,
+      );
+      if (!enabled) {
+        await _restoreWindowAfterGlass();
+      }
+    } finally {
+      _switchingGlassPlayback = false;
     }
   }
 
@@ -1956,19 +2163,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  void _toggleGlassControls() {
-    if (!mounted) {
-      return;
-    }
-    final next = !_controlsVisible;
-    setState(() => _controlsVisible = next);
-    if (next) {
-      _scheduleControlsHide();
-    } else {
-      _cancelControlsTimer();
-    }
-  }
-
   void _minimizeWindow() {
     _window?.minimize();
   }
@@ -1990,6 +2184,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _closeWindow() {
+    PlayerPreferences.saveGlassPlayback(_isGlassPlayback);
     final window = _window;
     if (window == null || !window.close()) {
       exit(0);
@@ -2146,7 +2341,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!mounted) {
       return;
     }
-    if (event is WindowMaximizedEvent) {
+    if (event is WindowCloseRequestedEvent) {
+      PlayerPreferences.saveGlassPlayback(_isGlassPlayback);
+    } else if (event is WindowMaximizedEvent) {
       setState(() => _isMaximized = true);
     } else if (event is WindowRestoredEvent) {
       setState(() => _isMaximized = _window?.isMaximized ?? false);
@@ -2193,7 +2390,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _fps.dispose();
     _seekPreview.dispose();
     _playbackStats.dispose();
+    _compactInspectorRevision.dispose();
     super.dispose();
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _compactInspectorRevision.value++;
   }
 
   @override
@@ -2412,6 +2616,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   status: _downloadStatus,
                   onPressed: _downloadCurrentMedia,
                 ),
+              _GlassModeActionButton(
+                active: false,
+                enabled: true,
+                onPressed: _toggleGlassPlayback,
+              ),
+              const SizedBox(width: 6),
               _UpdateActionButton(
                 busy: _checkingUpdate || _installingUpdate,
                 progress: _installingUpdate ? _updateProgress : null,
@@ -2450,16 +2660,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _showCompactInspector() async {
     await showDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.46),
+      barrierColor: Colors.black.withValues(alpha: 0.58),
+      barrierDismissible: false,
       builder: (dialogContext) {
         final mediaSize = MediaQuery.sizeOf(dialogContext);
         return Dialog(
           backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(_panelRadius),
+            side: BorderSide.none,
+          ),
           insetPadding: const EdgeInsets.all(16),
           child: SizedBox(
             width: 372,
-            height: (mediaSize.height - 64).clamp(420, 760).toDouble(),
-            child: _buildSidePanel(),
+            height: (mediaSize.height - 120).clamp(420, 720).toDouble(),
+            child: ValueListenableBuilder<int>(
+              valueListenable: _compactInspectorRevision,
+              builder: (context, revision, child) {
+                return _buildSidePanel(glassMode: true);
+              },
+            ),
           ),
         );
       },
@@ -2539,11 +2761,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
       seekPreview: _seekPreview,
       interpolationEnabled: _interpolationEnabled,
       switchingInterpolation: _switchingInterpolation,
+      subtitlesEnabled: _subtitlesEnabled,
       fullscreen: _isFullscreen,
       glassPlayback: glassPlayback,
       lowPerformanceMode: _lowPerformanceMode,
       onTogglePlayback: _togglePlayback,
-      onSeek: _seekTo,
+      onSeek: _seekDuringTimelineScrub,
+      onSeekStart: _beginTimelineScrub,
+      onSeekEnd: _endTimelineScrub,
       onSeekBy: _seekBy,
       onVolumeChanged: _setVolume,
       onToggleMute: _toggleMute,
@@ -2551,7 +2776,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       onSeekPreview: _requestSeekPreview,
       onSeekPreviewExit: _clearSeekPreview,
       onToggleInterpolation: _toggleInterpolation,
-      onToggleGlassPlayback: _toggleGlassPlayback,
+      onToggleSubtitles: _toggleSubtitles,
       onToggleFullscreen: _toggleFullscreen,
     );
     final themedPlayerControls = glassPlayback
@@ -2604,24 +2829,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
         children: [
           Expanded(
             child: MouseRegion(
+              onEnter: (_) => _handlePointerActivity(),
+              onHover: (_) => _handlePointerActivity(),
               child: Listener(
                 behavior: HitTestBehavior.opaque,
-                onPointerMove: (_) =>
-                    _handlePointerActivity(revealControls: !glassPlayback),
-                onPointerSignal: (_) =>
-                    _handlePointerActivity(revealControls: !glassPlayback),
+                onPointerMove: (_) => _handlePointerActivity(),
+                onPointerSignal: (_) => _handlePointerActivity(),
+                onPointerDown: (_) => _handlePointerActivity(),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _currentMedia == null
-                      ? null
-                      : glassPlayback
-                      ? _toggleGlassControls
-                      : _handleStageTap,
+                  onTap: _currentMedia == null ? null : _handleStageTap,
                   onSecondaryTapDown: _showStageContextMenu,
                   onDoubleTap: _toggleFullscreen,
                   child: Stack(
                     children: [
-                      Positioned.fill(child: _EmptyStage(colors: colors)),
+                      Positioned.fill(
+                        child: _EmptyStage(
+                          colors: colors,
+                          cinematic: cinematic,
+                        ),
+                      ),
                       if (_currentMedia != null)
                         Positioned.fill(
                           child: Video(
@@ -2637,6 +2864,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             filterQuality: _lowPerformanceMode
                                 ? FilterQuality.low
                                 : FilterQuality.medium,
+                            subtitleViewConfiguration:
+                                SubtitleViewConfiguration(
+                                  visible: _subtitlesEnabled,
+                                ),
                           ),
                         ),
                       if (_currentMedia == null)
@@ -2644,6 +2875,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           child: _EmptyStageActions(
                             onOpenLocal: _pickLocalMedia,
                             onOpenNetwork: _showNetworkDialog,
+                            cinematic: cinematic,
                           ),
                         ),
                       if (_currentMedia != null)
@@ -2668,7 +2900,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                           ),
                         ),
-                      if (glassPlayback && _currentMedia != null)
+                      if (glassPlayback)
                         Positioned(
                           left: 0,
                           right: 0,
@@ -2680,12 +2912,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               duration: const Duration(milliseconds: 180),
                               child: _GlassPlaybackHeader(
                                 window: _window,
-                                title: _currentMedia!.title,
+                                title: _currentMedia?.title ?? 'Luna Player',
                                 playing: _playing,
                                 onExitGlassPlayback: _toggleGlassPlayback,
                                 onMinimize: _minimizeWindow,
                                 onToggleMaximize: _toggleMaximizeWindow,
                                 onClose: _closeWindow,
+                                onOpenControls: _showCompactInspector,
                               ),
                             ),
                           ),
@@ -2801,6 +3034,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ),
                         ),
                       if (_currentMedia != null &&
+                          _subtitlesEnabled &&
                           _aiSubtitleText?.isNotEmpty == true)
                         AnimatedPositioned(
                           duration: const Duration(milliseconds: 220),
@@ -2923,14 +3157,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Widget _buildSidePanel() {
-    final colors = context.luma;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  Widget _buildSidePanel({bool glassMode = false}) {
+    final baseColors = context.luma;
+    final colors = glassMode ? _glassPanelColors(baseColors) : baseColors;
+    final isDark = glassMode || Theme.of(context).brightness == Brightness.dark;
     final panelStart = Color.alphaBlend(
       Colors.white.withValues(alpha: isDark ? 0.055 : 0.2),
       colors.panel.withValues(alpha: 0.82),
     );
-    return MouseRegion(
+    final panel = MouseRegion(
       onEnter: (_) => _handleSidePanelHover(true),
       onExit: (_) => _handleSidePanelHover(false),
       child: Container(
@@ -2948,14 +3183,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 )
               : null,
           borderRadius: BorderRadius.circular(_panelRadius),
-          border: Border.all(color: colors.border.withValues(alpha: 0.7)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.07),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
-            ),
-          ],
+          border: glassMode
+              ? null
+              : Border.all(color: colors.border.withValues(alpha: 0.7)),
+          boxShadow: glassMode
+              ? const []
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.07),
+                    blurRadius: 28,
+                    offset: const Offset(0, 12),
+                  ),
+                ],
         ),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
@@ -3020,6 +3259,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ? colors.mint
                           : colors.textMuted,
                     ),
+                    if (glassMode) ...[
+                      const SizedBox(width: 4),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        tooltip: '关闭控制栏',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close_rounded, size: 17),
+                        color: colors.textMuted,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -3054,6 +3303,52 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+    if (!glassMode) {
+      return panel;
+    }
+    final borderedPanel = Container(
+      padding: const EdgeInsets.all(1),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(_panelRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.05),
+            Colors.white.withValues(alpha: 0.008),
+            Colors.white.withValues(alpha: 0.035),
+          ],
+          stops: const [0, 0.52, 1],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.34),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(_panelRadius - 1),
+        child: panel,
+      ),
+    );
+    final glassTheme = LumaTheme.dark.copyWith(extensions: [colors]);
+    return Theme(
+      data: glassTheme,
+      child: Material(
+        type: MaterialType.transparency,
+        child: DefaultTextStyle(
+          style: glassTheme.textTheme.bodyMedium!.copyWith(
+            color: colors.textPrimary,
+          ),
+          child: IconTheme(
+            data: glassTheme.iconTheme.copyWith(color: colors.textSecondary),
+            child: borderedPanel,
           ),
         ),
       ),
@@ -3177,13 +3472,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
 }
 
 class _EmptyStage extends StatelessWidget {
-  const _EmptyStage({required this.colors});
+  const _EmptyStage({required this.colors, required this.cinematic});
 
   final LumaColors colors;
+  final bool cinematic;
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(color: colors.stageBackground);
+    return ColoredBox(color: cinematic ? Colors.black : colors.stageBackground);
   }
 }
 
@@ -3191,17 +3487,23 @@ class _EmptyStageActions extends StatelessWidget {
   const _EmptyStageActions({
     required this.onOpenLocal,
     required this.onOpenNetwork,
+    required this.cinematic,
   });
 
   final VoidCallback onOpenLocal;
   final VoidCallback onOpenNetwork;
+  final bool cinematic;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.luma;
+    final titleColor = cinematic ? Colors.white : colors.textPrimary;
+    final subtitleColor = cinematic
+        ? const Color(0xFFC8D0D8)
+        : colors.textSecondary;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.fromLTRB(24, cinematic ? 76 : 24, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -3210,7 +3512,7 @@ class _EmptyStageActions extends StatelessWidget {
             Text(
               '打开媒体',
               style: TextStyle(
-                color: colors.textPrimary,
+                color: titleColor,
                 fontSize: 24,
                 height: 1.1,
                 fontWeight: FontWeight.w700,
@@ -3219,7 +3521,7 @@ class _EmptyStageActions extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               '选择本地视频，或粘贴网络流地址',
-              style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              style: TextStyle(color: subtitleColor, fontSize: 12),
             ),
             const SizedBox(height: 20),
             Wrap(
@@ -3243,11 +3545,15 @@ class _EmptyStageActions extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onOpenNetwork,
                   icon: const Icon(Icons.link_rounded, size: 18),
-                  label: const Text('播放 m3u8 / URL'),
+                  label: const Text('播放网络视频 / URL'),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(172, 44),
-                    foregroundColor: colors.textPrimary,
-                    side: BorderSide(color: colors.border),
+                    foregroundColor: titleColor,
+                    side: BorderSide(
+                      color: cinematic
+                          ? Colors.white.withValues(alpha: 0.22)
+                          : colors.border,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -3527,6 +3833,7 @@ class _GlassPlaybackHeader extends StatelessWidget {
     required this.window,
     required this.title,
     required this.playing,
+    required this.onOpenControls,
     required this.onExitGlassPlayback,
     required this.onMinimize,
     required this.onToggleMaximize,
@@ -3536,6 +3843,7 @@ class _GlassPlaybackHeader extends StatelessWidget {
   final Window? window;
   final String title;
   final bool playing;
+  final VoidCallback onOpenControls;
   final VoidCallback onExitGlassPlayback;
   final VoidCallback onMinimize;
   final VoidCallback onToggleMaximize;
@@ -3558,8 +3866,6 @@ class _GlassPlaybackHeader extends StatelessWidget {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
           child: Container(
-            height: 54,
-            padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 begin: Alignment.topCenter,
@@ -3570,54 +3876,86 @@ class _GlassPlaybackHeader extends StatelessWidget {
                 bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
               ),
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: DragToMoveArea(
-                    window: window,
+                SizedBox(
+                  height: 54,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
                     child: Row(
                       children: [
-                        const LumaMark(size: 24),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFFF7FAFC),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                        Expanded(
+                          child: DragToMoveArea(
+                            window: window,
+                            child: Row(
+                              children: [
+                                const LumaMark(size: 24),
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFFF7FAFC),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: playing
+                                        ? const Color(0xFF64E0BE)
+                                        : const Color(0xFF9AA4AE),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: playing
-                                ? const Color(0xFF64E0BE)
-                                : const Color(0xFF9AA4AE),
-                            shape: BoxShape.circle,
+                        Tooltip(
+                          message: '播放与增强',
+                          child: SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: IconButton(
+                              onPressed: onOpenControls,
+                              padding: EdgeInsets.zero,
+                              style: IconButton.styleFrom(
+                                backgroundColor: glassColors.panelRaised
+                                    .withValues(alpha: 0.72),
+                                foregroundColor: glassColors.textSecondary,
+                                side: BorderSide(color: glassColors.borderSoft),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              ),
+                              icon: const Icon(Icons.tune_rounded, size: 18),
+                            ),
                           ),
+                        ),
+                        const SizedBox(width: 4),
+                        _GlassModeActionButton(
+                          active: true,
+                          enabled: true,
+                          onPressed: onExitGlassPlayback,
+                        ),
+                        const SizedBox(width: 4),
+                        _WindowControls(
+                          maximized: window?.isMaximized ?? false,
+                          onMinimize: onMinimize,
+                          onToggleMaximize: onToggleMaximize,
+                          onClose: onClose,
                         ),
                       ],
                     ),
                   ),
-                ),
-                IconButton(
-                  onPressed: onExitGlassPlayback,
-                  tooltip: '退出玻璃播放',
-                  icon: const Icon(Icons.blur_off_rounded, size: 18),
-                  color: const Color(0xFFD3D9DF),
-                ),
-                const SizedBox(width: 4),
-                _WindowControls(
-                  maximized: window?.isMaximized ?? false,
-                  onMinimize: onMinimize,
-                  onToggleMaximize: onToggleMaximize,
-                  onClose: onClose,
                 ),
               ],
             ),
@@ -3754,6 +4092,53 @@ class _ThemeToggleButton extends StatelessWidget {
           ),
           icon: Icon(
             lightTheme ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+            size: 19,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassModeActionButton extends StatelessWidget {
+  const _GlassModeActionButton({
+    required this.active,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final bool active;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.luma;
+    return Tooltip(
+      message: active ? '退出玻璃播放' : '无边框玻璃播放',
+      child: SizedBox(
+        width: 42,
+        height: 42,
+        child: IconButton(
+          onPressed: enabled ? onPressed : null,
+          style: IconButton.styleFrom(
+            backgroundColor: active
+                ? colors.mint.withValues(alpha: 0.18)
+                : colors.panelRaised,
+            foregroundColor: active ? colors.mint : colors.textPrimary,
+            disabledBackgroundColor: colors.panelRaised,
+            disabledForegroundColor: colors.textMuted,
+            side: BorderSide(
+              color: active
+                  ? colors.mint.withValues(alpha: 0.5)
+                  : colors.border,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          icon: Icon(
+            active ? Icons.blur_off_rounded : Icons.blur_on_rounded,
             size: 19,
           ),
         ),
@@ -3938,11 +4323,14 @@ class _PlayerControls extends StatefulWidget {
     required this.seekPreview,
     required this.interpolationEnabled,
     required this.switchingInterpolation,
+    required this.subtitlesEnabled,
     required this.fullscreen,
     required this.glassPlayback,
     required this.lowPerformanceMode,
     required this.onTogglePlayback,
     required this.onSeek,
+    required this.onSeekStart,
+    required this.onSeekEnd,
     required this.onSeekBy,
     required this.onVolumeChanged,
     required this.onToggleMute,
@@ -3950,7 +4338,7 @@ class _PlayerControls extends StatefulWidget {
     required this.onSeekPreview,
     required this.onSeekPreviewExit,
     required this.onToggleInterpolation,
-    required this.onToggleGlassPlayback,
+    required this.onToggleSubtitles,
     required this.onToggleFullscreen,
   });
 
@@ -3962,11 +4350,14 @@ class _PlayerControls extends StatefulWidget {
   final ValueNotifier<_SeekPreviewState?> seekPreview;
   final bool interpolationEnabled;
   final bool switchingInterpolation;
+  final bool subtitlesEnabled;
   final bool fullscreen;
   final bool glassPlayback;
   final bool lowPerformanceMode;
   final VoidCallback onTogglePlayback;
   final ValueChanged<Duration> onSeek;
+  final VoidCallback onSeekStart;
+  final ValueChanged<Duration> onSeekEnd;
   final ValueChanged<Duration> onSeekBy;
   final ValueChanged<double> onVolumeChanged;
   final VoidCallback onToggleMute;
@@ -3974,7 +4365,7 @@ class _PlayerControls extends StatefulWidget {
   final ValueChanged<Duration> onSeekPreview;
   final VoidCallback onSeekPreviewExit;
   final VoidCallback onToggleInterpolation;
-  final VoidCallback onToggleGlassPlayback;
+  final VoidCallback onToggleSubtitles;
   final VoidCallback onToggleFullscreen;
 
   @override
@@ -3984,6 +4375,7 @@ class _PlayerControls extends StatefulWidget {
 class _PlayerControlsState extends State<_PlayerControls> {
   double? _dragValue;
   double? _previewFraction;
+  bool _timelineDragging = false;
   final GlobalKey _timelineKey = GlobalKey();
   OverlayEntry? _seekPreviewOverlay;
 
@@ -4024,6 +4416,14 @@ class _PlayerControlsState extends State<_PlayerControls> {
   void _removeSeekPreviewOverlay() {
     _seekPreviewOverlay?.remove();
     _seekPreviewOverlay = null;
+  }
+
+  void _dismissSeekPreview() {
+    _removeSeekPreviewOverlay();
+    if (_previewFraction != null) {
+      setState(() => _previewFraction = null);
+    }
+    widget.onSeekPreviewExit();
   }
 
   @override
@@ -4213,19 +4613,16 @@ class _PlayerControlsState extends State<_PlayerControls> {
                             tooltip: '静音',
                             onPressed: widget.onToggleMute,
                           ),
-                        if (!veryCompact &&
-                            (!widget.fullscreen || widget.glassPlayback)) ...[
-                          const SizedBox(width: 5),
-                          _RoundControl(
-                            icon: widget.glassPlayback
-                                ? Icons.blur_off_rounded
-                                : Icons.blur_on_rounded,
-                            tooltip: widget.glassPlayback
-                                ? '退出玻璃播放'
-                                : '无边框玻璃播放',
-                            onPressed: widget.onToggleGlassPlayback,
-                          ),
-                        ],
+                        const SizedBox(width: 5),
+                        _RoundControl(
+                          icon: widget.subtitlesEnabled
+                              ? Icons.subtitles_rounded
+                              : Icons.closed_caption_off_rounded,
+                          tooltip: widget.subtitlesEnabled ? '关闭字幕' : '开启字幕',
+                          active: widget.subtitlesEnabled,
+                          activeColor: colors.mint,
+                          onPressed: widget.onToggleSubtitles,
+                        ),
                         const SizedBox(width: 5),
                         _RoundControl(
                           icon: widget.fullscreen
@@ -4283,6 +4680,9 @@ class _PlayerControlsState extends State<_PlayerControls> {
                         onHover: live
                             ? null
                             : (event) {
+                                if (_timelineDragging) {
+                                  return;
+                                }
                                 final next =
                                     (event.localPosition.dx /
                                             constraints.maxWidth)
@@ -4299,11 +4699,7 @@ class _PlayerControlsState extends State<_PlayerControls> {
                                 );
                               },
                         onExit: (_) {
-                          _removeSeekPreviewOverlay();
-                          if (_previewFraction != null) {
-                            setState(() => _previewFraction = null);
-                          }
-                          widget.onSeekPreviewExit();
+                          _dismissSeekPreview();
                         },
                         child: Stack(
                           clipBehavior: Clip.none,
@@ -4314,18 +4710,31 @@ class _PlayerControlsState extends State<_PlayerControls> {
                               max: totalMillis <= 0 ? 1 : totalMillis,
                               onChangeStart: live
                                   ? null
-                                  : (value) =>
-                                        setState(() => _dragValue = value),
+                                  : (value) {
+                                      setState(() {
+                                        _dragValue = value;
+                                        _timelineDragging = true;
+                                      });
+                                      _dismissSeekPreview();
+                                      widget.onSeekStart();
+                                    },
                               onChanged: live
                                   ? null
                                   : (value) {
                                       setState(() => _dragValue = value);
+                                      widget.onSeek(
+                                        Duration(milliseconds: value.round()),
+                                      );
                                     },
                               onChangeEnd: live
                                   ? null
                                   : (value) {
-                                      setState(() => _dragValue = null);
-                                      widget.onSeek(
+                                      setState(() {
+                                        _dragValue = null;
+                                        _timelineDragging = false;
+                                      });
+                                      _dismissSeekPreview();
+                                      widget.onSeekEnd(
                                         Duration(milliseconds: value.round()),
                                       );
                                     },
@@ -4451,6 +4860,8 @@ class _RoundControl extends StatelessWidget {
     required this.onPressed,
     this.size = 34,
     this.prominent = false,
+    this.active = false,
+    this.activeColor,
   });
 
   final IconData icon;
@@ -4458,10 +4869,13 @@ class _RoundControl extends StatelessWidget {
   final VoidCallback onPressed;
   final double size;
   final bool prominent;
+  final bool active;
+  final Color? activeColor;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.luma;
+    final highlight = activeColor ?? colors.mint;
     return Tooltip(
       message: tooltip,
       child: SizedBox(
@@ -4471,8 +4885,16 @@ class _RoundControl extends StatelessWidget {
           onPressed: onPressed,
           padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
-            backgroundColor: prominent ? colors.mint : Colors.transparent,
-            foregroundColor: prominent ? colors.ink : colors.controlTextPrimary,
+            backgroundColor: prominent
+                ? colors.mint
+                : active
+                ? highlight.withValues(alpha: 0.16)
+                : Colors.transparent,
+            foregroundColor: prominent
+                ? colors.ink
+                : active
+                ? highlight
+                : colors.controlTextPrimary,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(7),
             ),
@@ -5388,6 +5810,13 @@ class _ErrorOverlay extends StatelessWidget {
   }
 }
 
+class _NetworkAddressInput {
+  const _NetworkAddressInput({required this.address, this.audioAddress});
+
+  final String address;
+  final String? audioAddress;
+}
+
 class _NetworkAddressDialog extends StatefulWidget {
   const _NetworkAddressDialog();
 
@@ -5397,15 +5826,18 @@ class _NetworkAddressDialog extends StatefulWidget {
 
 class _NetworkAddressDialogState extends State<_NetworkAddressDialog> {
   final _controller = TextEditingController();
+  final _audioController = TextEditingController();
   String? _error;
+  String? _audioError;
 
   @override
   void dispose() {
     _controller.dispose();
+    _audioController.dispose();
     super.dispose();
   }
 
-  Future<void> _pasteAddress() async {
+  Future<void> _pasteAddress(TextEditingController controller) async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     if (!mounted) {
       return;
@@ -5415,19 +5847,35 @@ class _NetworkAddressDialogState extends State<_NetworkAddressDialog> {
       return;
     }
     setState(() {
-      _controller.text = text;
-      _controller.selection = TextSelection.collapsed(offset: text.length);
-      _error = null;
+      controller.text = text;
+      controller.selection = TextSelection.collapsed(offset: text.length);
+      if (identical(controller, _controller)) {
+        _error = null;
+      } else {
+        _audioError = null;
+      }
     });
   }
 
   void _submit() {
     final error = validateNetworkMediaAddress(_controller.text);
-    if (error != null) {
-      setState(() => _error = error);
+    final audio = _audioController.text.trim();
+    final audioError = audio.isEmpty
+        ? null
+        : validateNetworkMediaAddress(audio);
+    if (error != null || audioError != null) {
+      setState(() {
+        _error = error;
+        _audioError = audioError;
+      });
       return;
     }
-    Navigator.of(context).pop(_controller.text.trim());
+    Navigator.of(context).pop(
+      _NetworkAddressInput(
+        address: _controller.text.trim(),
+        audioAddress: audio.isEmpty ? null : audio,
+      ),
+    );
   }
 
   @override
@@ -5497,7 +5945,7 @@ class _NetworkAddressDialogState extends State<_NetworkAddressDialog> {
                   }
                 },
                 decoration: InputDecoration(
-                  hintText: 'https://example.com/live/index.m3u8',
+                  hintText: 'https://www.bilibili.com/video/BV...',
                   errorText: _error,
                   prefixIcon: Icon(
                     Icons.language_rounded,
@@ -5505,7 +5953,7 @@ class _NetworkAddressDialogState extends State<_NetworkAddressDialog> {
                     color: colors.textMuted,
                   ),
                   suffixIcon: IconButton(
-                    onPressed: _pasteAddress,
+                    onPressed: () => _pasteAddress(_controller),
                     icon: const Icon(Icons.content_paste_rounded, size: 18),
                     tooltip: '粘贴',
                     color: colors.textSecondary,
@@ -5513,11 +5961,41 @@ class _NetworkAddressDialogState extends State<_NetworkAddressDialog> {
                 ),
               ),
               const SizedBox(height: 12),
+              TextField(
+                controller: _audioController,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.go,
+                autofillHints: const [AutofillHints.url],
+                onSubmitted: (_) => _submit(),
+                onChanged: (_) {
+                  if (_audioError != null) {
+                    setState(() => _audioError = null);
+                  }
+                },
+                decoration: InputDecoration(
+                  hintText: '音频轨 M4S 地址（可选）',
+                  errorText: _audioError,
+                  prefixIcon: Icon(
+                    Icons.audiotrack_rounded,
+                    size: 19,
+                    color: colors.textMuted,
+                  ),
+                  suffixIcon: IconButton(
+                    onPressed: () => _pasteAddress(_audioController),
+                    icon: const Icon(Icons.content_paste_rounded, size: 18),
+                    tooltip: '粘贴音频轨',
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               const Row(
                 children: [
-                  _MiniTag(label: 'HLS'),
+                  _MiniTag(label: 'M3U8'),
                   SizedBox(width: 7),
-                  _MiniTag(label: 'HTTP'),
+                  _MiniTag(label: 'M4S'),
+                  SizedBox(width: 7),
+                  _MiniTag(label: 'BILIBILI'),
                   SizedBox(width: 7),
                   _MiniTag(label: 'HTTPS'),
                 ],

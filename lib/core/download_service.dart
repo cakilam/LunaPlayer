@@ -396,6 +396,7 @@ String _safeFileName(String value) {
     '.m4v',
     '.ts',
     '.m3u8',
+    '.m4s',
   ]) {
     if (lower.endsWith(extension)) {
       name = name.substring(0, name.length - extension.length);
@@ -453,6 +454,7 @@ String _guessExtension(ContentType? contentType, String source) {
     'avi',
     'm4v',
     'ts',
+    'm4s',
   ]) {
     if (path.endsWith('.$extension')) return extension;
   }

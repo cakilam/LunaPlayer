@@ -1,6 +1,6 @@
 param(
     [string]$Version = "",
-    [string]$Notes = "Luna Player 1.1.2: refreshed UI, square playback frame, true fullscreen, faster seeking, Anime4K and Real-ESRGAN controls, local AI subtitles, HLS subtitle support, low-performance optimizations and stability fixes."
+    [string]$Notes = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -48,11 +48,26 @@ $staticAssets = @(
     "screenshots\luna-player-light.png"
     "screenshots\luna-player-compact.png"
     "screenshots\luna-player-setup.png"
+    "version-history.json"
 )
 foreach ($asset in $staticAssets) {
     if (-not (Test-Path -LiteralPath (Join-Path $releaseSite $asset))) {
         throw "Release site asset is missing: $asset"
     }
+}
+if ([string]::IsNullOrWhiteSpace($Notes)) {
+    $historyPath = Join-Path $releaseSite "version-history.json"
+    $history = Get-Content -LiteralPath $historyPath -Raw -Encoding UTF8 |
+        ConvertFrom-Json
+    $releaseRecord = $history.versions |
+        Where-Object { $_.version -eq $Version } |
+        Select-Object -First 1
+    if ($releaseRecord -and -not [string]::IsNullOrWhiteSpace($releaseRecord.notes)) {
+        $Notes = [string]$releaseRecord.notes
+    }
+}
+if ([string]::IsNullOrWhiteSpace($Notes)) {
+    $Notes = "Luna Player $Version update."
 }
 $manifest = [ordered]@{
     version = $Version

@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 const lunaPlayerUpdateManifest = 'https://lunaplayer.xiangwhy.fun/latest.json';
+const lunaPlayerUpdateCheckUrl =
+    'https://lunaplayer.xiangwhy.fun/api/v1/update-check';
 
 class UpdateInfo {
   const UpdateInfo({
@@ -45,14 +47,7 @@ class UpdateService {
   Future<UpdateInfo?> checkForUpdate(String currentVersion) async {
     final client = http.Client();
     try {
-      final response = await client.get(
-        Uri.parse(lunaPlayerUpdateManifest),
-        headers: const {
-          HttpHeaders.cacheControlHeader: 'no-cache, no-store',
-          HttpHeaders.pragmaHeader: 'no-cache',
-          HttpHeaders.userAgentHeader: 'LunaPlayer-Updater/1.0',
-        },
-      );
+      final response = await _fetchManifest(client);
       if (response.statusCode != HttpStatus.ok) {
         throw HttpException('更新服务器返回 HTTP ${response.statusCode}');
       }
@@ -85,6 +80,26 @@ class UpdateService {
     } finally {
       client.close();
     }
+  }
+
+  Future<http.Response> _fetchManifest(http.Client client) async {
+    final headers = const {
+      HttpHeaders.cacheControlHeader: 'no-cache, no-store',
+      HttpHeaders.pragmaHeader: 'no-cache',
+      HttpHeaders.userAgentHeader: 'LunaPlayer-Updater/1.0',
+    };
+    try {
+      final checked = await client.get(
+        Uri.parse(lunaPlayerUpdateCheckUrl),
+        headers: headers,
+      );
+      if (checked.statusCode == HttpStatus.ok) {
+        return checked;
+      }
+    } catch (_) {
+      // Update checks must keep working when the counter is unavailable.
+    }
+    return client.get(Uri.parse(lunaPlayerUpdateManifest), headers: headers);
   }
 
   Future<File> downloadUpdate(
@@ -237,26 +252,36 @@ class UpdateService {
       if (!await launcher.exists()) {
         throw const UpdateUnsupportedException('找不到当前单文件版主程序');
       }
-      await Process.start(temporaryUpdater.path, [
-        '--pid',
-        pid.toString(),
-        '--source-file',
-        archive.path,
-        '--target-file',
-        launcher.path,
-      ], mode: ProcessStartMode.detached);
+      await Process.start(
+        temporaryUpdater.path,
+        [
+          '--pid',
+          pid.toString(),
+          '--source-file',
+          archive.path,
+          '--target-file',
+          launcher.path,
+        ],
+        workingDirectory: temporaryUpdater.parent.path,
+        mode: ProcessStartMode.detached,
+      );
       return;
     }
-    await Process.start(temporaryUpdater.path, [
-      '--pid',
-      pid.toString(),
-      '--archive',
-      archive.path,
-      '--install-dir',
-      installDirectory.path,
-      '--executable',
-      'luna_player.exe',
-    ], mode: ProcessStartMode.detached);
+    await Process.start(
+      temporaryUpdater.path,
+      [
+        '--pid',
+        pid.toString(),
+        '--archive',
+        archive.path,
+        '--install-dir',
+        installDirectory.path,
+        '--executable',
+        'luna_player.exe',
+      ],
+      workingDirectory: temporaryUpdater.parent.path,
+      mode: ProcessStartMode.detached,
+    );
   }
 }
 

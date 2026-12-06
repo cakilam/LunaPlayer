@@ -1,14 +1,14 @@
 {
-    "version":  "1.1.4",
-    "publishedAt":  "2026-12-05T14:46:21.1057644Z",
-    "notes":  "Luna Player 1.1.4: refreshed neutral gray light UI, added edge-to-edge borderless glass playback with video aspect-fit window, click-to-reveal glass controls, native frame cleanup, removed duplicate update progress card, and hardened the updater against locked helper processes.",
+    "version":  "1.1.9",
+    "publishedAt":  "2026-12-06T06:02:11.0079833Z",
+    "notes":  "支持 Bilibili 视频页解析、M4S 直链与分离音视频；玻璃模式可在空媒体启动时恢复并使用玻璃控制栏，新增字幕开关，并完善更新与下载统计。",
     "downloadUrl":  "LunaPlayer-Portable.zip",
-    "sha256":  "8f8745ee1dea47238573a773e51d0d170978acd9679ef9ff54b329e69bde3dfb",
-    "archiveSize":  173285897,
+    "sha256":  "ae37f5bc225c4c1bd597ee782786b52681e899dee706246f4f21015a5fd47fe7",
+    "archiveSize":  173304778,
     "singleDownloadUrl":  "LunaPlayer-Single.exe",
-    "singleSha256":  "bc0488ef67bbe92bf79f7f9b6c7e7228f87a6d12776d7df898a7efb546d549aa",
-    "singleSize":  173352448,
+    "singleSha256":  "22f7412fb048526080eecfe6fbb9170f91392f6d4341c67b59ce9720ad1edaff",
+    "singleSize":  173371392,
     "installerDownloadUrl":  "LunaPlayer-Setup.exe",
-    "installerSha256":  "6350bf397c0fa8549bbaa6e29f3854022f168686c0f4e412f051dc2780fe22c3",
-    "installerSize":  138603684
+    "installerSha256":  "2790629c3ec6dddb6814872c55bf2ef9dfcad4bf51ab8cd6a4cd8fb053bd2bcc",
+    "installerSize":  138612059
 }

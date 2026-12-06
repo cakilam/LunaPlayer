@@ -520,6 +520,88 @@
       line-height: 1.7;
     }
 
+    .changelog-list {
+      border-top: 1px solid var(--line);
+    }
+
+    .changelog-entry {
+      display: grid;
+      grid-template-columns: 190px minmax(0, 1fr);
+      gap: 42px;
+      padding: 28px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .changelog-meta {
+      display: grid;
+      align-content: start;
+      gap: 7px;
+    }
+
+    .changelog-version {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .changelog-version strong {
+      font-size: 24px;
+      line-height: 1.1;
+    }
+
+    .changelog-current {
+      display: inline-flex;
+      align-items: center;
+      min-height: 22px;
+      padding: 0 8px;
+      border: 1px solid #9ccfbe;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-hover);
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .changelog-date {
+      color: var(--muted);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .changelog-body h3 {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.4;
+    }
+
+    .changelog-body ul {
+      display: grid;
+      gap: 8px;
+      margin: 12px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .changelog-body li {
+      position: relative;
+      padding-left: 16px;
+      color: var(--ink-soft);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .changelog-body li::before {
+      content: "";
+      position: absolute;
+      top: 0.72em;
+      left: 0;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
     .alert {
       display: flex;
       align-items: flex-start;
@@ -1159,6 +1241,18 @@
         gap: 10px;
       }
 
+      .changelog-entry {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+      }
+
+      .changelog-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
       .release-layout {
         grid-template-columns: minmax(0, 1fr);
       }
@@ -1281,6 +1375,14 @@
 
       h2 {
         font-size: 26px;
+      }
+
+      .changelog-entry {
+        padding-block: 22px;
+      }
+
+      .changelog-version strong {
+        font-size: 22px;
       }
 
       .download-option {
@@ -1415,6 +1517,7 @@
 
       <nav class="site-nav" aria-label="主导航">
         <a href="#downloads">下载</a>
+        <a href="#changelog">更新</a>
         <a href="#features">功能</a>
         <a href="#screenshots">界面</a>
         <a href="#requirements">运行环境</a>
@@ -1443,7 +1546,7 @@
         </p>
 
         <div class="hero-actions" aria-label="下载 Luna Player">
-          <a class="button button-primary" id="hero-installer-link" href="LunaPlayer-Setup.exe" download>
+          <a class="button button-primary" id="hero-installer-link" href="LunaPlayer-Setup.exe" download data-download-kind="installer">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
               <path d="m7 10 5 5 5-5"/>
@@ -1454,7 +1557,7 @@
               <small id="hero-installer-size">Windows x64 · 正在读取大小</small>
             </span>
           </a>
-          <a class="button button-secondary" id="hero-single-link" href="LunaPlayer-Single.exe" download>
+          <a class="button button-secondary" id="hero-single-link" href="LunaPlayer-Single.exe" download data-download-kind="single">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/>
               <path d="M14 2v6h6"/>
@@ -1545,9 +1648,10 @@
                     <li><span>文件</span><strong id="installer-file">LunaPlayer-Setup.exe</strong></li>
                     <li><span>大小</span><strong id="installer-size">读取中...</strong></li>
                     <li><span>平台</span><strong>x64</strong></li>
+                    <li><span>下载</span><strong id="installer-downloads">读取中...</strong></li>
                   </ul>
                 </div>
-                <a class="download-button" id="installer-link" href="LunaPlayer-Setup.exe" download aria-label="下载 Windows 安装版">
+                <a class="download-button" id="installer-link" href="LunaPlayer-Setup.exe" download aria-label="下载 Windows 安装版" data-download-kind="installer">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <path d="m7 10 5 5 5-5"/>
@@ -1574,9 +1678,10 @@
                     <li><span>文件</span><strong id="single-file">LunaPlayer-Single.exe</strong></li>
                     <li><span>大小</span><strong id="single-size">读取中...</strong></li>
                     <li><span>形式</span><strong>免安装</strong></li>
+                    <li><span>下载</span><strong id="single-downloads">读取中...</strong></li>
                   </ul>
                 </div>
-                <a class="download-button secondary" id="single-link" href="LunaPlayer-Single.exe" download aria-label="下载单文件版">
+                <a class="download-button secondary" id="single-link" href="LunaPlayer-Single.exe" download aria-label="下载单文件版" data-download-kind="single">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <path d="m7 10 5 5 5-5"/>
@@ -1604,9 +1709,10 @@
                     <li><span>文件</span><strong id="archive-file">LunaPlayer-Portable.zip</strong></li>
                     <li><span>大小</span><strong id="archive-size">读取中...</strong></li>
                     <li><span>形式</span><strong>ZIP 压缩包</strong></li>
+                    <li><span>下载</span><strong id="archive-downloads">读取中...</strong></li>
                   </ul>
                 </div>
-                <a class="download-button secondary" id="archive-link" href="LunaPlayer-Portable.zip" download aria-label="下载便携压缩包">
+                <a class="download-button secondary" id="archive-link" href="LunaPlayer-Portable.zip" download aria-label="下载便携压缩包" data-download-kind="portable">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <path d="m7 10 5 5 5-5"/>
@@ -1642,7 +1748,7 @@
 
           <aside class="release-panel" aria-labelledby="release-panel-title">
             <div class="release-panel-head">
-              <p id="release-panel-title">Latest release</p>
+              <p id="release-panel-title">最新版本</p>
               <div class="version-line">
                 <strong id="release-version">v—</strong>
                 <span id="release-channel">Windows x64 正式版</span>
@@ -1816,6 +1922,112 @@
       </div>
     </section>
 
+    <section class="section" id="changelog" aria-labelledby="changelog-title">
+      <div class="container">
+        <div class="section-heading">
+          <div>
+            <p class="section-kicker">版本记录</p>
+            <h2 id="changelog-title">每个版本的更新内容</h2>
+          </div>
+          <p class="section-summary">
+            按实际发布记录整理。1.1.5 和 1.1.6 没有独立发布，因此不单列版本。
+          </p>
+        </div>
+
+        <div class="changelog-list">
+          <article class="changelog-entry">
+            <div class="changelog-meta">
+              <div class="changelog-version">
+                <strong>v1.1.9</strong>
+                <span class="changelog-current">当前版本</span>
+              </div>
+              <time class="changelog-date" datetime="2026-12-06">2026-12-06</time>
+            </div>
+            <div class="changelog-body">
+              <h3>Bilibili 播放与玻璃模式完善</h3>
+              <ul>
+                <li>支持 Bilibili BV 视频页解析，自动选择清晰度并配对独立音频轨。</li>
+                <li>支持 M4S 直链播放与下载，并扩展 M4S 文件关联。</li>
+                <li>玻璃模式支持无视频启动和模式记忆，重启后恢复上次窗口模式。</li>
+                <li>玻璃顶栏新增“播放与增强”小窗，统一玻璃样式，并在底栏加入字幕开关。</li>
+                <li>更新检查接入统计接口，发布页新增下载统计与版本记录。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-entry">
+            <div class="changelog-meta">
+              <div class="changelog-version">
+                <strong>v1.1.8</strong>
+              </div>
+              <time class="changelog-date" datetime="2026-12-06">2026-12-06</time>
+            </div>
+            <div class="changelog-body">
+              <h3>进度条拖动与发布页整理</h3>
+              <ul>
+                <li>进度条按下时先暂停播放，拖动过程中精确定位画面，松手后才恢复播放。</li>
+                <li>拖动前处于暂停状态时，松手后继续保持暂停。</li>
+                <li>按下进度条后隐藏悬停缩略图，拖动期间也不再显示，避免预览错位。</li>
+                <li>发布页顶部移除检测更新与累计下载统计，保留下载包卡片内的统计。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-entry">
+            <div class="changelog-meta">
+              <div class="changelog-version">
+                <strong>v1.1.7</strong>
+              </div>
+              <time class="changelog-date" datetime="2026-12-06">2026-12-06</time>
+            </div>
+            <div class="changelog-body">
+              <h3>安装升级与下载缓存修正</h3>
+              <ul>
+                <li>安装器和安装界面明确显示版本号，并更准确地识别旧版安装位置。</li>
+                <li>自动在常用安装目录和磁盘目录中查找已有 Luna Player，便于覆盖升级。</li>
+                <li>网站下载链接加入版本参数，避免浏览器或缓存返回旧安装包。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-entry">
+            <div class="changelog-meta">
+              <div class="changelog-version">
+                <strong>v1.1.4</strong>
+              </div>
+              <time class="changelog-date" datetime="2026-12-05">2026-12-05</time>
+            </div>
+            <div class="changelog-body">
+              <h3>浅色界面与玻璃播放</h3>
+              <ul>
+                <li>浅色界面改为更克制的中性灰白层级。</li>
+                <li>加入无边框玻璃播放，窗口按视频比例铺满画面。</li>
+                <li>玻璃播放支持点击画面唤出或收起控制层，并清理原生窗口帧。</li>
+                <li>移除重复的后台更新进度卡片，增强更新器对文件占用和辅助进程锁的处理。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-entry">
+            <div class="changelog-meta">
+              <div class="changelog-version">
+                <strong>v1.1.3</strong>
+              </div>
+              <time class="changelog-date" datetime="2026-12-05">2026-12-05</time>
+            </div>
+            <div class="changelog-body">
+              <h3>更新下载与失败恢复</h3>
+              <ul>
+                <li>更新弹窗在下载期间保持打开，更新说明始终可见。</li>
+                <li>支持暂停和继续下载，并复用已经下载的未完成文件。</li>
+                <li>安装阶段增加文件占用冲突重试，更新失败后可以重新检测并继续下载。</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="section" id="requirements" aria-labelledby="requirements-title">
       <div class="container">
         <div class="section-heading">
@@ -1879,6 +2091,7 @@
       </div>
       <nav class="footer-links" aria-label="页脚导航">
         <a href="#downloads">下载</a>
+        <a href="#changelog">版本更新</a>
         <a href="latest.json">版本清单</a>
         <a href="#top">返回顶部</a>
       </nav>
@@ -1955,7 +2168,54 @@
         if (element) element.textContent = value;
       };
 
-      const applyDownload = (linkId, fileId, url) => {
+      const formatCount = (value) => {
+        const number = Number(value);
+        return Number.isFinite(number) && number >= 0
+          ? new Intl.NumberFormat("zh-CN").format(number)
+          : "0";
+      };
+
+      const refreshStats = async () => {
+        try {
+          const response = await fetch("/api/v1/stats", { cache: "no-store" });
+          if (!response.ok) throw new Error(`stats: ${response.status}`);
+          const stats = await response.json();
+          const downloads = stats.downloads || {};
+          setText("installer-downloads", `${formatCount(downloads.installer)} 次`);
+          setText("single-downloads", `${formatCount(downloads.single)} 次`);
+          setText("archive-downloads", `${formatCount(downloads.portable)} 次`);
+        } catch {
+          setText("installer-downloads", "统计暂不可用");
+          setText("single-downloads", "统计暂不可用");
+          setText("archive-downloads", "统计暂不可用");
+        }
+      };
+
+      const trackDownload = (event) => {
+        const kind = event.currentTarget.dataset.downloadKind;
+        if (!kind) return;
+        const endpoint = `/api/v1/download/${kind}`;
+        const payload = new Blob(["download"], { type: "text/plain" });
+        if (navigator.sendBeacon) {
+          if (navigator.sendBeacon(endpoint, payload)) {
+            window.setTimeout(refreshStats, 900);
+            return;
+          }
+        }
+        void fetch(endpoint, {
+          method: "POST",
+          body: payload,
+          keepalive: true
+        }).then(() => window.setTimeout(refreshStats, 900)).catch(() => {});
+      };
+
+      document.querySelectorAll("[data-download-kind]").forEach((link) => {
+        link.addEventListener("click", trackDownload);
+      });
+      void refreshStats();
+      window.setInterval(refreshStats, 30_000);
+
+      const applyDownload = (linkId, fileId, url, cacheKey) => {
         if (typeof url !== "string" || !url.trim()) return null;
         const link = document.getElementById(linkId);
         if (!link) return null;
@@ -1963,11 +2223,16 @@
         try {
           const resolved = new URL(url, document.baseURI);
           if (!["http:", "https:"].includes(resolved.protocol)) return null;
+          if (cacheKey) resolved.searchParams.set("v", cacheKey);
           const fileName = decodeURIComponent(resolved.pathname.split("/").pop() || "");
+          const dotIndex = fileName.lastIndexOf(".");
+          const downloadName = cacheKey && dotIndex > 0
+            ? `${fileName.slice(0, dotIndex)}-${cacheKey}${fileName.slice(dotIndex)}`
+            : fileName;
           link.href = resolved.href;
           if (fileName) {
-            link.setAttribute("download", fileName);
-            setText(fileId, fileName);
+            link.setAttribute("download", downloadName);
+            setText(fileId, downloadName);
           }
           return resolved.href;
         } catch {
@@ -2002,11 +2267,11 @@
         })
         .then((data) => {
           const version = data.version ? `v${data.version}` : "版本待确认";
-          const installerUrl = applyDownload("hero-installer-link", null, data.installerDownloadUrl);
-          const singleHeroUrl = applyDownload("hero-single-link", null, data.singleDownloadUrl);
-          const installerFileUrl = applyDownload("installer-link", "installer-file", data.installerDownloadUrl);
-          const singleFileUrl = applyDownload("single-link", "single-file", data.singleDownloadUrl);
-          const archiveFileUrl = applyDownload("archive-link", "archive-file", data.downloadUrl);
+          const installerUrl = applyDownload("hero-installer-link", null, data.installerDownloadUrl, data.version);
+          const singleHeroUrl = applyDownload("hero-single-link", null, data.singleDownloadUrl, data.version);
+          const installerFileUrl = applyDownload("installer-link", "installer-file", data.installerDownloadUrl, data.version);
+          const singleFileUrl = applyDownload("single-link", "single-file", data.singleDownloadUrl, data.version);
+          const archiveFileUrl = applyDownload("archive-link", "archive-file", data.downloadUrl, data.version);
 
           setText("hero-version", `最新版本 ${version}`);
           setText("hero-installer-size", `Windows x64 · ${formatBytes(data.installerSize)}`);

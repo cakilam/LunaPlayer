@@ -11,6 +11,7 @@ const supportedMediaExtensions = <String>[
   'flv',
   'wmv',
   'm3u8',
+  'm4s',
 ];
 
 class FileAssociationService {

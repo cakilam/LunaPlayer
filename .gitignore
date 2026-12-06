@@ -25,6 +25,7 @@ release-site/Caddyfile
 tools/capture_window.ps1
 tools/click_window.ps1
 tools/publish_release.ps1
+tools/vps_stats/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -33,6 +34,7 @@ tools/publish_release.ps1
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
+**/__pycache__/
 /build/
 /coverage/
 /artifacts/
