@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /*.exe$
+Disallow: /*.zip$
+
+User-agent: Baiduspider
+Allow: /
+Crawl-delay: 1
+
+Sitemap: https://lunaplayer.xiangwhy.fun/sitemap.xml

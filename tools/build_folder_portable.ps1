@@ -37,24 +37,27 @@ if ($LASTEXITCODE -ne 0) {
     throw "Download tool preparation failed."
 }
 
-& $flutter pub get
+& $flutter --no-version-check pub get --offline
 if ($LASTEXITCODE -ne 0) {
-    throw "flutter pub get failed."
+    & $flutter --no-version-check pub get
+    if ($LASTEXITCODE -ne 0) {
+        throw "flutter pub get failed."
+    }
 }
 
-& $flutter analyze
+& $flutter --no-version-check analyze
 if ($LASTEXITCODE -ne 0) {
     throw "flutter analyze failed."
 }
 
 if (-not $SkipTests) {
-    & $flutter test
+    & $flutter --no-version-check test
     if ($LASTEXITCODE -ne 0) {
         throw "flutter test failed."
     }
 }
 
-& $flutter build windows --release
+& $flutter --no-version-check build windows --release
 if ($LASTEXITCODE -ne 0) {
     throw "flutter build windows failed."
 }

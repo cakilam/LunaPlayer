@@ -1,1 +1,1 @@
-const lunaPlayerVersion = '1.1.9';
+const lunaPlayerVersion = '1.2.0';

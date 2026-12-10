@@ -5,12 +5,13 @@ import 'dart:ui' show ImageFilter;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/ai_subtitle_service.dart';
 import '../core/bilibili_service.dart';
+import '../core/dynamic_range.dart';
+import '../core/dynamic_range_probe_service.dart';
 import '../core/media_utils.dart';
 import '../core/player_preferences.dart';
 import '../core/download_service.dart';
@@ -128,11 +129,10 @@ enum _InspectorTab { playback, enhancements }
 
 const double _windowRadius = 18;
 const double _panelRadius = 14;
-const double _cardRadius = 10;
+const double _cardRadius = 8;
 const double _controlRadius = 8;
 const double _dialogRadius = 14;
 const double _inspectorBreakpoint = 1120;
-const double _wideHeaderBreakpoint = 1160;
 
 class _SeekPreviewState {
   const _SeekPreviewState({
@@ -184,7 +184,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   static const _windowChannel = MethodChannel('luna_player/window');
 
   late final Player _player;
-  late final VideoController _videoController;
+  final _nativeVideoKey = GlobalKey();
   final _position = ValueNotifier<Duration>(Duration.zero);
   final _duration = ValueNotifier<Duration>(Duration.zero);
   final _volume = ValueNotifier<double>(100);
@@ -192,10 +192,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final _fps = ValueNotifier<double?>(null);
   final _seekPreview = ValueNotifier<_SeekPreviewState?>(null);
   final _playbackStats = ValueNotifier<_PlaybackStats?>(null);
+  final _dynamicRange = ValueNotifier<DynamicRangeInfo?>(null);
   final _compactInspectorRevision = ValueNotifier<int>(0);
   final _downloadService = MediaDownloadService();
   final _bilibiliService = BilibiliService();
   final _aiSubtitleService = AiSubtitleService();
+  final _dynamicRangeProbeService = DynamicRangeProbeService();
   final _aiSuperResolutionService = AiSuperResolutionService();
   final _experimentalInterpolationService = ExperimentalInterpolationService();
   final _updateService = UpdateService();
@@ -283,22 +285,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _thumbnailDebounce;
   Timer? _aiSubtitleTimer;
   Timer? _anime4kApplyTimer;
+  Timer? _dynamicRangeTimer;
+  Timer? _nativeInputTimer;
+  VideoParams? _latestVideoParams;
+  int _dynamicRangeSerial = 0;
   Future<void>? _timelineScrubPause;
   bool? _resumeAfterTimelineScrub;
+  bool _timelineSeekInFlight = false;
+  int _timelineSeekSerial = 0;
+  int? _nativeVideoHandle;
+  bool _nativeBoundsSyncScheduled = false;
 
   @override
   void initState() {
     super.initState();
+    _windowChannel.setMethodCallHandler(_handleWindowMethod);
+    _buffering.addListener(_scheduleNativeVideoBoundsSync);
+    _seekPreview.addListener(_scheduleNativeVideoBoundsSync);
     _preferredGlassPlayback = PlayerPreferences.loadGlassPlayback();
     _player = Player(
       configuration: PlayerConfiguration(
         title: 'Luna Player',
+        vo: 'gpu-next',
+        libass: true,
         bufferSize: Platform.numberOfProcessors <= 4
             ? 16 * 1024 * 1024
             : 32 * 1024 * 1024,
       ),
     );
-    _videoController = VideoController(_player);
     _window = WindowManager.instance.getCurrent();
     _isMaximized = _window?.isMaximized ?? false;
     _windowListenerId = _window?.addListener(_handleWindowEvent);
@@ -306,6 +320,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final initialSource = widget.initialSource?.trim();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _loadPerformanceProfile();
+      await _initializeNativeVideoHost();
       await _applyMpvDefaults();
       if (initialSource != null && initialSource.isNotEmpty) {
         await _openSourceArgument(initialSource);
@@ -315,11 +330,101 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
   }
 
+  Future<dynamic> _handleWindowMethod(MethodCall call) async {
+    switch (call.method) {
+      case 'nativeVideoPointerActivity':
+        _handlePointerActivity();
+      case 'nativeVideoTap':
+        unawaited(_handleStageTap());
+      case 'nativeVideoDoubleTap':
+        unawaited(_toggleFullscreen());
+      case 'nativeVideoContextMenu':
+        final arguments = call.arguments;
+        if (arguments is Map) {
+          final ratio = View.of(context).devicePixelRatio;
+          final x = (arguments['x'] as num?)?.toDouble() ?? 0;
+          final y = (arguments['y'] as num?)?.toDouble() ?? 0;
+          _showStageContextMenu(
+            TapDownDetails(globalPosition: Offset(x / ratio, y / ratio)),
+          );
+        }
+    }
+    return null;
+  }
+
+  Future<void> _initializeNativeVideoHost() async {
+    try {
+      final handle = await _windowChannel.invokeMethod<int>(
+        'createNativeVideoHost',
+      );
+      if (handle == null) {
+        return;
+      }
+      _nativeVideoHandle = handle;
+      await _setMpvProperty('wid', handle.toString());
+      await _setMpvProperty('vid', 'auto');
+      await _setMpvProperty('gpu-api', 'd3d11');
+      await _setMpvProperty('gpu-context', 'd3d11');
+      _scheduleNativeVideoBoundsSync();
+    } catch (_) {
+      _showMessage('原生视频输出初始化失败，已回退为音频播放');
+    }
+  }
+
+  void _scheduleNativeVideoBoundsSync() {
+    if (_nativeBoundsSyncScheduled) {
+      return;
+    }
+    _nativeBoundsSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _nativeBoundsSyncScheduled = false;
+      unawaited(_syncNativeVideoBounds());
+    });
+  }
+
+  Future<void> _syncNativeVideoBounds() async {
+    if (_nativeVideoHandle == null || !mounted) {
+      return;
+    }
+    final renderObject = _nativeVideoKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) {
+      return;
+    }
+    final ratio = View.of(context).devicePixelRatio;
+    final origin = renderObject.localToGlobal(Offset.zero);
+    final visible =
+        _currentMedia != null &&
+        _error == null &&
+        renderObject.size.width > 1 &&
+        renderObject.size.height > 1;
+    try {
+      await _windowChannel.invokeMethod<void>('setNativeVideoBounds', {
+        'x': (origin.dx * ratio).round(),
+        'y': (origin.dy * ratio).round(),
+        'width': (renderObject.size.width * ratio).round(),
+        'height': (renderObject.size.height * ratio).round(),
+        'visible': visible,
+      });
+    } catch (_) {
+      // Flutter can still render controls when the native host is unavailable.
+    }
+  }
+
+  void _refreshNativeVideoInput() {
+    unawaited(
+      _windowChannel
+          .invokeMethod<void>('refreshNativeVideoInput')
+          .catchError((_) {}),
+    );
+  }
+
   void _bindPlayerStreams() {
     _subscriptions
       ..add(
         _player.stream.position.listen((value) {
-          _position.value = value;
+          if (!_timelineSeekInFlight) {
+            _position.value = value;
+          }
         }),
       )
       ..add(
@@ -365,6 +470,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       )
       ..add(
         _player.stream.videoParams.listen((params) {
+          _latestVideoParams = params;
           final width = params.dw ?? params.w;
           final height = params.dh ?? params.h;
           final rotate = params.rotate ?? 0;
@@ -402,6 +508,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               unawaited(_applyAnime4kForCurrentMedia());
             });
           }
+          _scheduleDynamicRangeDetection(params);
         }),
       )
       ..add(
@@ -437,8 +544,105 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
   }
 
+  void _scheduleDynamicRangeDetection(VideoParams params) {
+    _dynamicRangeTimer?.cancel();
+    final serial = ++_dynamicRangeSerial;
+    _dynamicRangeTimer = Timer(const Duration(milliseconds: 120), () {
+      unawaited(_refreshDynamicRange(params, serial));
+    });
+  }
+
+  Future<void> _refreshDynamicRange(VideoParams params, int serial) async {
+    var profile = await _getMpvProperty('video-params/dolbyvision');
+    var level = await _getMpvProperty('track-list/0/dolby-vision-level');
+    if (profile == null || profile.trim().isEmpty || profile == 'no') {
+      for (var index = 0; index < 8; index++) {
+        final candidate = await _getMpvProperty(
+          'track-list/$index/dolby-vision-profile',
+        );
+        if (candidate == null || candidate.trim().isEmpty) {
+          continue;
+        }
+        profile = candidate;
+        level = await _getMpvProperty('track-list/$index/dolby-vision-level');
+        break;
+      }
+    }
+    if (!mounted ||
+        serial != _dynamicRangeSerial ||
+        _latestVideoParams != params) {
+      return;
+    }
+    final info = detectDynamicRange(
+      primaries: params.primaries,
+      transfer: params.gamma,
+      signalPeak: params.sigPeak,
+      dolbyVisionProfile: profile,
+      dolbyVisionLevel: level,
+    );
+    final preferred = _preferDynamicRange(_dynamicRange.value, info);
+    if (preferred != null) {
+      _dynamicRange.value = preferred;
+      await _configureDynamicRange(preferred);
+    }
+  }
+
+  DynamicRangeInfo? _preferDynamicRange(
+    DynamicRangeInfo? current,
+    DynamicRangeInfo? candidate,
+  ) {
+    if (candidate == null) {
+      return current;
+    }
+    if (current?.isDolbyVision == true && !candidate.isDolbyVision) {
+      return current;
+    }
+    return candidate;
+  }
+
+  Future<void> _configureDynamicRange(DynamicRangeInfo? info) async {
+    if (info == null) {
+      await _setMpvProperty('hdr-compute-peak', 'no');
+      return;
+    }
+    await _setMpvProperty(
+      'hdr-compute-peak',
+      _lowPerformanceMode ? 'no' : 'yes',
+    );
+    await _setMpvProperty(
+      'tone-mapping',
+      _lowPerformanceMode ? 'clip' : 'bt.2446a',
+    );
+    await _setMpvProperty('gamut-mapping-mode', 'auto');
+  }
+
+  Future<void> _probeDynamicRange(
+    MediaEntry entry,
+    String source,
+    Map<String, String>? headers,
+  ) async {
+    final info = await _dynamicRangeProbeService.probe(
+      source: source,
+      headers: headers,
+    );
+    if (!mounted || info == null || _currentMedia?.source != entry.source) {
+      return;
+    }
+    final preferred = _preferDynamicRange(_dynamicRange.value, info);
+    if (preferred == null) {
+      return;
+    }
+    _dynamicRange.value = preferred;
+    await _configureDynamicRange(preferred);
+  }
+
   Future<void> _applyMpvDefaults() async {
     await _setMpvProperty('hwdec', 'auto-safe');
+    await _setMpvProperty('gpu-api', 'd3d11');
+    await _setMpvProperty('gpu-context', 'd3d11');
+    await _setMpvProperty('target-colorspace-hint', 'yes');
+    await _setMpvProperty('target-colorspace-hint-mode', 'target');
+    await _setMpvProperty('d3d11-output-csp', 'auto');
     await _setMpvProperty(
       'demuxer-readahead-secs',
       _lowPerformanceMode ? '3' : '8',
@@ -1205,9 +1409,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final playbackSource = entry.kind == MediaKind.local
         ? Uri.file(entry.source).toString()
         : entry.source;
+    final requestHeaders = entry.isNetwork
+        ? BilibiliService.headersForMediaUrl(playbackSource)
+        : null;
     _externalAudioMedia = null;
     _thumbnailService.clearCache();
     _anime4kApplyTimer?.cancel();
+    _dynamicRangeTimer?.cancel();
+    _dynamicRangeSerial++;
+    _latestVideoParams = null;
     if (_anime4kAppliedForCurrentMedia) {
       await _applyAnime4k(false);
     }
@@ -1230,6 +1440,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _lastAiSubtitleKey = null;
       _aiSubtitleExpiresAt = null;
       _seekPreview.value = null;
+      _dynamicRange.value = null;
       _position.value = Duration.zero;
       _duration.value = Duration.zero;
       _anime4kEnabled = _anime4kPreferred;
@@ -1241,11 +1452,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (remember) {
       _remember(entry);
     }
+    unawaited(
+      _probeDynamicRange(
+        entry,
+        entry.isNetwork ? playbackSource : entry.source,
+        requestHeaders,
+      ),
+    );
 
     try {
-      final requestHeaders = entry.isNetwork
-          ? BilibiliService.headersForMediaUrl(playbackSource)
-          : null;
       if (requestHeaders != null) {
         await _player.stop();
         await _setMpvProperty(
@@ -1259,6 +1474,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
         Media(playbackSource, httpHeaders: requestHeaders),
         play: true,
       );
+      _scheduleNativeVideoBoundsSync();
+      _refreshNativeVideoInput();
+      _nativeInputTimer?.cancel();
+      var inputRefreshCount = 0;
+      _nativeInputTimer = Timer.periodic(const Duration(milliseconds: 500), (
+        timer,
+      ) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        _refreshNativeVideoInput();
+        inputRefreshCount++;
+        if (inputRefreshCount >= 20) {
+          timer.cancel();
+        }
+      });
       final audioSource = entry.audioSource;
       if (audioSource != null && audioSource.trim().isNotEmpty) {
         try {
@@ -1384,26 +1616,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return pause;
   }
 
-  Future<void> _seekDuringTimelineScrub(Duration position) async {
-    await _beginTimelineScrub();
-    await _seekTo(position);
-  }
-
   Future<void> _endTimelineScrub(Duration position) async {
     if (_currentMedia == null) {
       _timelineScrubPause = null;
       _resumeAfterTimelineScrub = null;
       return;
     }
+    final request = ++_timelineSeekSerial;
     final resumePlayback = _resumeAfterTimelineScrub;
+    _timelineSeekInFlight = true;
     try {
       await _beginTimelineScrub();
       await _seekTo(position);
     } finally {
-      _timelineScrubPause = null;
-      _resumeAfterTimelineScrub = null;
-      if (resumePlayback == true && _currentMedia != null) {
-        await _player.play();
+      if (request == _timelineSeekSerial) {
+        _timelineSeekInFlight = false;
+        _timelineScrubPause = null;
+        _resumeAfterTimelineScrub = null;
+        if (resumePlayback == true && _currentMedia != null) {
+          await _player.play();
+        }
       }
     }
   }
@@ -2364,6 +2596,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _thumbnailDebounce?.cancel();
     _aiSubtitleTimer?.cancel();
     _anime4kApplyTimer?.cancel();
+    _dynamicRangeTimer?.cancel();
+    _nativeInputTimer?.cancel();
+    _dynamicRangeProbeService.cancel();
     _aiSubtitleService.dispose();
     _downloadService.cancel();
     _aiSuperResolutionService.cancel();
@@ -2390,6 +2625,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _fps.dispose();
     _seekPreview.dispose();
     _playbackStats.dispose();
+    _dynamicRange.dispose();
     _compactInspectorRevision.dispose();
     super.dispose();
   }
@@ -2402,7 +2638,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _scheduleNativeVideoBoundsSync();
     final colors = context.luma;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final usePlayerStage = _isFullscreen || _isGlassPlayback;
     return Focus(
       autofocus: true,
@@ -2420,8 +2658,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(_windowRadius),
-                  border: Border.all(color: colors.borderSoft),
-                  color: colors.background,
+                  border: Border.all(
+                    color: isDark
+                        ? const Color(0xFF252D29)
+                        : const Color(0xFFD9E0DC),
+                  ),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: isDark
+                        ? const [
+                            Color(0xFF111714),
+                            Color(0xFF0A0D0C),
+                            Color(0xFF080B0A),
+                          ]
+                        : const [
+                            Color(0xFFF8FAF8),
+                            Color(0xFFEEF2EF),
+                            Color(0xFFE9EEEA),
+                          ],
+                  ),
                 ),
                 child: SafeArea(
                   child: Column(
@@ -2441,22 +2697,44 @@ class _PlayerScreenState extends State<PlayerScreen> {
       builder: (context, constraints) {
         final colors = context.luma;
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        final compactHeader = constraints.maxWidth < 1000;
-        final showContext =
-            constraints.maxWidth >= 1100 && _currentMedia != null;
-        final showActionLabels = constraints.maxWidth >= _wideHeaderBreakpoint;
+        final compactHeader = constraints.maxWidth < 1040;
+        final showNowPlaying = constraints.maxWidth >= 1040;
+        final showActionLabels = constraints.maxWidth >= 1230;
         final showInspectorButton = constraints.maxWidth < _inspectorBreakpoint;
+        final current = _currentMedia;
+        final statusLabel = current == null
+            ? 'READY'
+            : _playing
+            ? 'PLAYING'
+            : 'PAUSED';
+        final statusColor = current == null || _playing
+            ? colors.mint
+            : colors.textMuted;
         return Container(
-          height: compactHeader ? 62 : 66,
-          padding: EdgeInsets.symmetric(horizontal: compactHeader ? 14 : 20),
+          height: compactHeader ? 68 : 76,
+          padding: EdgeInsets.symmetric(horizontal: compactHeader ? 14 : 22),
           decoration: BoxDecoration(
-            color: isDark
-                ? Color.alphaBlend(
-                    Colors.white.withValues(alpha: 0.045),
-                    colors.background.withValues(alpha: 0.9),
-                  )
-                : colors.panel,
-            border: Border(bottom: BorderSide(color: colors.borderSoft)),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: isDark
+                  ? const [Color(0xFA131916), Color(0xF20D1210)]
+                  : const [Color(0xFFFFFFFF), Color(0xFFF7F9F7)],
+            ),
+            border: Border(
+              bottom: BorderSide(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.055)
+                    : colors.borderSoft,
+              ),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.055),
+                blurRadius: 24,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
           child: Row(
             children: [
@@ -2465,8 +2743,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   window: _window,
                   child: Row(
                     children: [
-                      const LumaMark(size: 36),
-                      const SizedBox(width: 12),
+                      Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(9),
+                          boxShadow: [
+                            BoxShadow(
+                              color: colors.mint.withValues(alpha: 0.2),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: const LumaMark(size: 38),
+                      ),
+                      const SizedBox(width: 13),
                       Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2475,7 +2765,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             'Luna Player',
                             style: TextStyle(
                               fontFamily: 'Manrope',
-                              fontSize: 16,
+                              fontSize: 17,
                               height: 1.05,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0,
@@ -2484,59 +2774,82 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           if (!compactHeader) ...[
                             const SizedBox(height: 4),
                             const Text(
-                              'MEDIA WORKSPACE',
+                              'PLAYER / DESKTOP',
                               style: TextStyle(
                                 fontFamily: 'Manrope',
                                 fontSize: 8,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 0.8,
+                                letterSpacing: 0,
                               ),
                             ),
                           ],
                         ],
                       ),
-                      if (showContext) ...[
-                        const SizedBox(width: 24),
+                      if (showNowPlaying) ...[
+                        const SizedBox(width: 20),
                         Container(
                           width: 1,
-                          height: 28,
+                          height: 34,
                           color: colors.borderSoft,
                         ),
-                        const SizedBox(width: 18),
+                        const SizedBox(width: 16),
                         Expanded(
                           child: Row(
                             children: [
-                              Icon(
-                                _playing
-                                    ? Icons.graphic_eq_rounded
-                                    : Icons.pause_circle_outline_rounded,
-                                size: 18,
-                                color: _playing
-                                    ? colors.mint
-                                    : colors.textMuted,
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: current == null
+                                        ? [colors.panelSoft, colors.panelRaised]
+                                        : [
+                                            colors.mint.withValues(alpha: 0.24),
+                                            colors.mintSoft,
+                                          ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: current == null
+                                        ? colors.borderSoft
+                                        : colors.mint.withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: Icon(
+                                  current == null
+                                      ? Icons.motion_photos_on_outlined
+                                      : _playing
+                                      ? Icons.graphic_eq_rounded
+                                      : Icons.movie_outlined,
+                                  size: 18,
+                                  color: current == null
+                                      ? colors.textMuted
+                                      : colors.mint,
+                                ),
                               ),
-                              const SizedBox(width: 9),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Tooltip(
-                                      message: _currentMedia!.title,
-                                      child: Text(
-                                        _currentMedia!.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                    Text(
+                                      current?.title ?? '银幕待命',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
+                                    const SizedBox(height: 3),
                                     Text(
-                                      _currentMedia!.isNetwork
-                                          ? sourceHost(_currentMedia!.source)
+                                      current == null
+                                          ? '本地文件 / 网络串流'
+                                          : current.isNetwork
+                                          ? sourceHost(current.source)
                                           : '本地媒体',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -2548,13 +2861,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              if (_interpolationEnabled)
+                              const SizedBox(width: 8),
+                              if (_interpolationEnabled) ...[
                                 _StatusPill(
                                   icon: Icons.movie_filter_outlined,
                                   label: 'MEMC',
                                   color: colors.amber,
                                 ),
+                                const SizedBox(width: 6),
+                              ],
+                              _StatusPill(
+                                icon: current == null || _playing
+                                    ? Icons.radio_button_checked_rounded
+                                    : Icons.pause_rounded,
+                                label: statusLabel,
+                                color: statusColor,
+                              ),
                             ],
                           ),
                         ),
@@ -2564,17 +2886,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               if (showActionLabels) ...[
                 OutlinedButton.icon(
                   onPressed: _pickLocalMedia,
                   icon: const Icon(Icons.folder_open_rounded, size: 17),
                   label: const Text('本地视频'),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(108, 40),
+                    minimumSize: const Size(108, 42),
                     padding: const EdgeInsets.symmetric(horizontal: 13),
                     foregroundColor: colors.textPrimary,
-                    side: BorderSide(color: colors.border),
+                    backgroundColor: isDark
+                        ? Colors.white.withValues(alpha: 0.035)
+                        : colors.panelSoft,
+                    side: BorderSide(color: colors.borderSoft),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -2583,7 +2908,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   icon: const Icon(Icons.language_rounded, size: 17),
                   label: const Text('网络地址'),
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(108, 40),
+                    minimumSize: const Size(108, 42),
                     padding: const EdgeInsets.symmetric(horizontal: 13),
                     backgroundColor: colors.mint,
                     foregroundColor: colors.ink,
@@ -2595,7 +2920,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   tooltip: '打开本地视频',
                   icon: const Icon(Icons.folder_open_rounded, size: 19),
                   color: colors.textSecondary,
+                  style: IconButton.styleFrom(
+                    backgroundColor: isDark
+                        ? Colors.white.withValues(alpha: 0.035)
+                        : colors.panelSoft,
+                    side: BorderSide(color: colors.borderSoft),
+                  ),
                 ),
+                const SizedBox(width: 6),
                 IconButton.filled(
                   onPressed: _showNetworkDialog,
                   tooltip: '播放网络地址',
@@ -2606,44 +2938,66 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
               ],
-              const SizedBox(width: 8),
-              Container(width: 1, height: 24, color: colors.borderSoft),
-              const SizedBox(width: 8),
-              if (_currentMedia?.isNetwork == true)
-                _DownloadActionButton(
-                  downloading: _downloading,
-                  progress: _downloadProgress,
-                  status: _downloadStatus,
-                  onPressed: _downloadCurrentMedia,
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.03)
+                      : colors.panelSoft,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: colors.borderSoft),
                 ),
-              _GlassModeActionButton(
-                active: false,
-                enabled: true,
-                onPressed: _toggleGlassPlayback,
-              ),
-              const SizedBox(width: 6),
-              _UpdateActionButton(
-                busy: _checkingUpdate || _installingUpdate,
-                progress: _installingUpdate ? _updateProgress : null,
-                onPressed: _checkForUpdates,
-              ),
-              const SizedBox(width: 6),
-              _ThemeToggleButton(
-                lightTheme: widget.lightTheme,
-                onPressed: _toggleTheme,
-              ),
-              if (showInspectorButton) ...[
-                const SizedBox(width: 6),
-                IconButton(
-                  onPressed: _showCompactInspector,
-                  tooltip: '播放与增强',
-                  icon: const Icon(Icons.tune_rounded, size: 19),
-                  color: colors.textSecondary,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_currentMedia?.isNetwork == true)
+                      _DownloadActionButton(
+                        downloading: _downloading,
+                        progress: _downloadProgress,
+                        status: _downloadStatus,
+                        grouped: true,
+                        onPressed: _downloadCurrentMedia,
+                      ),
+                    _GlassModeActionButton(
+                      active: false,
+                      enabled: true,
+                      grouped: true,
+                      onPressed: _toggleGlassPlayback,
+                    ),
+                    _UpdateActionButton(
+                      busy: _checkingUpdate || _installingUpdate,
+                      progress: _installingUpdate ? _updateProgress : null,
+                      grouped: true,
+                      onPressed: _checkForUpdates,
+                    ),
+                    Container(
+                      width: 1,
+                      height: 20,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      color: colors.borderSoft,
+                    ),
+                    _ThemeToggleButton(
+                      lightTheme: widget.lightTheme,
+                      grouped: true,
+                      onPressed: _toggleTheme,
+                    ),
+                    if (showInspectorButton)
+                      IconButton(
+                        onPressed: _showCompactInspector,
+                        tooltip: '播放与增强',
+                        icon: const Icon(Icons.tune_rounded, size: 19),
+                        color: colors.textSecondary,
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(38, 38),
+                          maximumSize: const Size(38, 38),
+                          padding: EdgeInsets.zero,
+                        ),
+                      ),
+                  ],
                 ),
-              ],
-              const SizedBox(width: 8),
-              Container(width: 1, height: 24, color: colors.borderSoft),
-              const SizedBox(width: 8),
+              ),
+              const SizedBox(width: 9),
               _WindowControls(
                 maximized: _isMaximized,
                 onMinimize: _minimizeWindow,
@@ -2693,39 +3047,43 @@ class _PlayerScreenState extends State<PlayerScreen> {
       builder: (context, constraints) {
         final compactWorkspace = constraints.maxWidth < 1000;
         final showSidePanel = constraints.maxWidth >= _inspectorBreakpoint;
-        final sidePanelWidth = constraints.maxWidth >= 1480 ? 360.0 : 340.0;
-        final edgePadding = compactWorkspace ? 12.0 : 18.0;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final sidePanelWidth = constraints.maxWidth >= 1480 ? 368.0 : 346.0;
+        final edgePadding = compactWorkspace ? 12.0 : 20.0;
         return DecoratedBox(
-          decoration: BoxDecoration(color: context.luma.background),
-          child: Align(
-            alignment: Alignment.center,
-            child: SizedBox(
-              width: double.infinity,
-              height: constraints.maxHeight,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        edgePadding,
-                        compactWorkspace ? 10 : 16,
-                        showSidePanel ? 12 : edgePadding,
-                        compactWorkspace ? 10 : 18,
-                      ),
-                      child: _buildPlayerStage(),
-                    ),
-                  ),
-                  if (showSidePanel)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 16, 18, 18),
-                      child: SizedBox(
-                        width: sidePanelWidth,
-                        child: _buildSidePanel(),
-                      ),
-                    ),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDark
+                  ? const [
+                      Color(0xFF0E1411),
+                      Color(0xFF0A0E0C),
+                      Color(0xFF080B0A),
+                    ]
+                  : const [
+                      Color(0xFFF4F7F4),
+                      Color(0xFFEDF1EE),
+                      Color(0xFFE8EDE9),
+                    ],
+            ),
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              edgePadding,
+              compactWorkspace ? 12 : 18,
+              edgePadding,
+              compactWorkspace ? 12 : 20,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _buildPlayerStage()),
+                if (showSidePanel) ...[
+                  const SizedBox(width: 16),
+                  SizedBox(width: sidePanelWidth, child: _buildSidePanel()),
                 ],
-              ),
+              ],
             ),
           ),
         );
@@ -2749,6 +3107,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }) {
     final colors = context.luma;
     final cinematic = fullscreen || glassPlayback;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final stageBase = cinematic
         ? Colors.black
         : colors.stageBackground.withValues(alpha: 1);
@@ -2758,6 +3117,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       playing: _playing,
       volume: _volume,
       rate: _rate,
+      dynamicRange: _dynamicRange,
       seekPreview: _seekPreview,
       interpolationEnabled: _interpolationEnabled,
       switchingInterpolation: _switchingInterpolation,
@@ -2766,7 +3126,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       glassPlayback: glassPlayback,
       lowPerformanceMode: _lowPerformanceMode,
       onTogglePlayback: _togglePlayback,
-      onSeek: _seekDuringTimelineScrub,
       onSeekStart: _beginTimelineScrub,
       onSeekEnd: _endTimelineScrub,
       onSeekBy: _seekBy,
@@ -2806,27 +3165,40 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
+        gradient: cinematic
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isDark
+                    ? const [Color(0xFF0D1210), Color(0xFF080B0A)]
+                    : const [Color(0xFFFFFFFF), Color(0xFFE8EDE9)],
+              ),
         color: stageBase,
-        borderRadius: BorderRadius.zero,
+        borderRadius: cinematic
+            ? BorderRadius.zero
+            : BorderRadius.circular(_windowRadius - 4),
         border: cinematic
             ? null
-            : Border.all(color: colors.border.withValues(alpha: 0.88)),
+            : Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.075)
+                    : colors.border.withValues(alpha: 0.82),
+              ),
         boxShadow: cinematic
             ? null
             : [
                 BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: Theme.of(context).brightness == Brightness.light
-                        ? 0.07
-                        : 0.34,
-                  ),
-                  blurRadius: 22,
-                  offset: const Offset(0, 8),
+                  color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.09),
+                  blurRadius: 34,
+                  offset: const Offset(0, 14),
                 ),
               ],
       ),
       child: Column(
         children: [
+          _buildGlassHeaderDock(glassPlayback),
+          if (!cinematic && _currentMedia == null) const _NativeStageHeader(),
           Expanded(
             child: MouseRegion(
               onEnter: (_) => _handlePointerActivity(),
@@ -2851,23 +3223,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       ),
                       if (_currentMedia != null)
                         Positioned.fill(
-                          child: Video(
-                            controller: _videoController,
-                            controls: NoVideoControls,
-                            fit: glassPlayback ? BoxFit.cover : BoxFit.contain,
-                            fill: cinematic
-                                ? Colors.black
-                                : Theme.of(context).brightness ==
-                                      Brightness.light
-                                ? Colors.transparent
-                                : Colors.black,
-                            filterQuality: _lowPerformanceMode
-                                ? FilterQuality.low
-                                : FilterQuality.medium,
-                            subtitleViewConfiguration:
-                                SubtitleViewConfiguration(
-                                  visible: _subtitlesEnabled,
-                                ),
+                          child: KeyedSubtree(
+                            key: _nativeVideoKey,
+                            child: ColoredBox(
+                              color: cinematic
+                                  ? Colors.black
+                                  : colors.stageBackground,
+                            ),
                           ),
                         ),
                       if (_currentMedia == null)
@@ -2900,242 +3262,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                           ),
                         ),
-                      if (glassPlayback)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          top: 0,
-                          child: IgnorePointer(
-                            ignoring: !_controlsVisible,
-                            child: AnimatedOpacity(
-                              opacity: _controlsVisible ? 1 : 0,
-                              duration: const Duration(milliseconds: 180),
-                              child: _GlassPlaybackHeader(
-                                window: _window,
-                                title: _currentMedia?.title ?? 'Luna Player',
-                                playing: _playing,
-                                onExitGlassPlayback: _toggleGlassPlayback,
-                                onMinimize: _minimizeWindow,
-                                onToggleMaximize: _toggleMaximizeWindow,
-                                onClose: _closeWindow,
-                                onOpenControls: _showCompactInspector,
-                              ),
-                            ),
-                          ),
-                        ),
-                      Positioned(
-                        right: 18,
-                        top: 54,
-                        child: IgnorePointer(
-                          child: AnimatedOpacity(
-                            opacity: _showFps ? 1 : 0,
-                            duration: const Duration(milliseconds: 160),
-                            child: _FpsBadge(fps: _fps),
-                          ),
-                        ),
-                      ),
-                      if (_showPlaybackStats &&
-                          _currentMedia?.isNetwork == true)
-                        Positioned(
-                          left: 18,
-                          top: 54,
-                          width: 252,
-                          child: _PlaybackStatsPanel(
-                            stats: _playbackStats,
-                            onClose: () => _setPlaybackStatsVisible(false),
-                          ),
-                        ),
-                      if (_downloading)
-                        Positioned(
-                          right: 18,
-                          top: 90,
-                          width: 276,
-                          child: _DownloadTaskCard(
-                            title: _downloadTitle,
-                            status: _downloadStatus,
-                            progress: _downloadProgress,
-                            onCancel: _downloadService.cancel,
-                          ),
-                        ),
-                      if (_switchingExperimentalInterpolation ||
-                          _switchingAiSuperResolution)
-                        Positioned(
-                          left: 18,
-                          top: 90,
-                          width: 276,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_switchingExperimentalInterpolation)
-                                _DownloadTaskCard(
-                                  title: '实验性插帧处理',
-                                  status: _experimentalInterpolationStatus,
-                                  progress: _experimentalInterpolationProgress,
-                                  onCancel:
-                                      _experimentalInterpolationService.cancel,
-                                ),
-                              if (_switchingExperimentalInterpolation &&
-                                  _switchingAiSuperResolution)
-                                const SizedBox(height: 8),
-                              if (_switchingAiSuperResolution)
-                                _DownloadTaskCard(
-                                  title: 'Real-ESRGAN 高质量超分',
-                                  status: _aiSuperResolutionStatus,
-                                  progress: _aiSuperResolutionProgress,
-                                  onCancel: _aiSuperResolutionService.cancel,
-                                ),
-                            ],
-                          ),
-                        ),
-                      if (_currentMedia != null)
-                        Positioned(
-                          left: glassPlayback
-                              ? 20
-                              : fullscreen
-                              ? 16
-                              : 12,
-                          right: glassPlayback
-                              ? 20
-                              : fullscreen
-                              ? 16
-                              : 12,
-                          bottom: glassPlayback
-                              ? 18
-                              : fullscreen
-                              ? 16
-                              : 12,
-                          child: AnimatedSlide(
-                            offset: _controlsVisible
-                                ? Offset.zero
-                                : const Offset(0, 0.25),
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOutCubic,
-                            child: AnimatedOpacity(
-                              opacity: _controlsVisible ? 1 : 0,
-                              duration: const Duration(milliseconds: 180),
-                              child: IgnorePointer(
-                                ignoring: !_controlsVisible,
-                                child: MouseRegion(
-                                  onEnter: (_) => _handleControlsHover(true),
-                                  onExit: (_) => _handleControlsHover(false),
-                                  child: glassPlayback
-                                      ? Center(
-                                          child: ConstrainedBox(
-                                            constraints: const BoxConstraints(
-                                              maxWidth: 780,
-                                            ),
-                                            child: themedPlayerControls,
-                                          ),
-                                        )
-                                      : themedPlayerControls,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (_currentMedia != null &&
-                          _subtitlesEnabled &&
-                          _aiSubtitleText?.isNotEmpty == true)
-                        AnimatedPositioned(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          left: fullscreen || glassPlayback ? 44 : 30,
-                          right: fullscreen || glassPlayback ? 44 : 30,
-                          bottom: _controlsVisible
-                              ? (glassPlayback
-                                    ? 124
-                                    : fullscreen
-                                    ? 118
-                                    : 112)
-                              : (fullscreen || glassPlayback ? 36 : 28),
-                          child: IgnorePointer(
-                            child: Center(
-                              child: Container(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 760,
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.68),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.16),
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x66000000),
-                                      blurRadius: 18,
-                                      offset: Offset(0, 5),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  _aiSubtitleText!,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 17,
-                                    height: 1.38,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0,
-                                    shadows: [
-                                      Shadow(
-                                        color: Colors.black,
-                                        blurRadius: 3,
-                                        offset: Offset(0, 1),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (_currentMedia != null)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: Center(
-                              child: ValueListenableBuilder<bool>(
-                                valueListenable: _buffering,
-                                builder: (context, buffering, child) {
-                                  final visible = buffering || _loadingMedia;
-                                  return AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 150),
-                                    child: visible
-                                        ? Container(
-                                            key: const ValueKey(
-                                              'buffering-indicator',
-                                            ),
-                                            width: 54,
-                                            height: 54,
-                                            decoration: BoxDecoration(
-                                              color: colors.controlBackground
-                                                  .withValues(alpha: 0.82),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: colors.controlBorder,
-                                              ),
-                                            ),
-                                            padding: const EdgeInsets.all(16),
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: colors.mint,
-                                            ),
-                                          )
-                                        : const SizedBox.shrink(
-                                            key: ValueKey(
-                                              'buffering-placeholder',
-                                            ),
-                                          ),
-                                  );
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
                       if (_error != null)
                         Positioned.fill(
                           child: _ErrorOverlay(
@@ -3152,8 +3278,223 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ),
           ),
+          if (_currentMedia != null)
+            ValueListenableBuilder<bool>(
+              valueListenable: _buffering,
+              builder: (context, buffering, child) {
+                return _buildDockedFooter(
+                  themedPlayerControls,
+                  glassPlayback: glassPlayback,
+                  fullscreen: fullscreen,
+                  buffering: buffering,
+                );
+              },
+            ),
         ],
       ),
+    );
+  }
+
+  Widget _buildGlassHeaderDock(bool glassPlayback) {
+    if (!glassPlayback || !_controlsVisible) {
+      return const SizedBox.shrink();
+    }
+    return _GlassPlaybackHeader(
+      window: _window,
+      title: _currentMedia?.title ?? 'Luna Player',
+      playing: _playing,
+      onExitGlassPlayback: _toggleGlassPlayback,
+      onMinimize: _minimizeWindow,
+      onToggleMaximize: _toggleMaximizeWindow,
+      onClose: _closeWindow,
+      onOpenControls: _showCompactInspector,
+    );
+  }
+
+  Widget _buildDockedFooter(
+    Widget controls, {
+    required bool glassPlayback,
+    required bool fullscreen,
+    required bool buffering,
+  }) {
+    final showSubtitle =
+        _subtitlesEnabled && _aiSubtitleText?.isNotEmpty == true;
+    final showStatus =
+        _showFps ||
+        (_showPlaybackStats && _currentMedia?.isNetwork == true) ||
+        _downloading ||
+        _switchingExperimentalInterpolation ||
+        _switchingAiSuperResolution ||
+        _loadingMedia ||
+        buffering;
+    if (!_controlsVisible && !showSubtitle && !showStatus) {
+      return const SizedBox.shrink();
+    }
+    final horizontal = glassPlayback
+        ? 20.0
+        : fullscreen
+        ? 16.0
+        : 12.0;
+    final bottom = glassPlayback
+        ? 18.0
+        : fullscreen
+        ? 16.0
+        : 12.0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_controlsVisible)
+            ValueListenableBuilder<_SeekPreviewState?>(
+              valueListenable: _seekPreview,
+              builder: (context, preview, child) {
+                if (preview == null) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      width: 180,
+                      child: _SeekPreviewCard(preview: _seekPreview),
+                    ),
+                  ),
+                );
+              },
+            ),
+          if (showSubtitle) _buildAiSubtitleDock(),
+          if (showStatus) ...[
+            const SizedBox(height: 8),
+            _buildDockedStatusRail(buffering),
+          ],
+          if (_controlsVisible) ...[
+            const SizedBox(height: 8),
+            MouseRegion(
+              onEnter: (_) => _handleControlsHover(true),
+              onExit: (_) => _handleControlsHover(false),
+              child: glassPlayback
+                  ? Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 780),
+                        child: controls,
+                      ),
+                    )
+                  : controls,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAiSubtitleDock() {
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 760),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.76),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        ),
+        child: Text(
+          _aiSubtitleText!,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            height: 1.35,
+            fontWeight: FontWeight.w600,
+            shadows: [
+              Shadow(color: Colors.black, blurRadius: 3, offset: Offset(0, 1)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDockedStatusRail(bool buffering) {
+    final colors = context.luma;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.start,
+      children: [
+        if (buffering || _loadingMedia)
+          Container(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            decoration: BoxDecoration(
+              color: colors.controlBackground.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: colors.controlBorder),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.8,
+                    color: colors.mint,
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  '缓冲中',
+                  style: TextStyle(
+                    color: colors.controlTextSecondary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_showFps) _FpsBadge(fps: _fps),
+        if (_showPlaybackStats && _currentMedia?.isNetwork == true)
+          SizedBox(
+            width: 252,
+            child: _PlaybackStatsPanel(
+              stats: _playbackStats,
+              onClose: () => _setPlaybackStatsVisible(false),
+            ),
+          ),
+        if (_downloading)
+          SizedBox(
+            width: 276,
+            child: _DownloadTaskCard(
+              title: _downloadTitle,
+              status: _downloadStatus,
+              progress: _downloadProgress,
+              onCancel: _downloadService.cancel,
+            ),
+          ),
+        if (_switchingExperimentalInterpolation)
+          SizedBox(
+            width: 276,
+            child: _DownloadTaskCard(
+              title: '实验性插帧处理',
+              status: _experimentalInterpolationStatus,
+              progress: _experimentalInterpolationProgress,
+              onCancel: _experimentalInterpolationService.cancel,
+            ),
+          ),
+        if (_switchingAiSuperResolution)
+          SizedBox(
+            width: 276,
+            child: _DownloadTaskCard(
+              title: 'Real-ESRGAN 高质量超分',
+              status: _aiSuperResolutionStatus,
+              progress: _aiSuperResolutionProgress,
+              onCancel: _aiSuperResolutionService.cancel,
+            ),
+          ),
+      ],
     );
   }
 
@@ -3162,7 +3503,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final colors = glassMode ? _glassPanelColors(baseColors) : baseColors;
     final isDark = glassMode || Theme.of(context).brightness == Brightness.dark;
     final panelStart = Color.alphaBlend(
-      Colors.white.withValues(alpha: isDark ? 0.055 : 0.2),
+      Colors.white.withValues(alpha: isDark ? 0.045 : 0.1),
       colors.panel.withValues(alpha: 0.82),
     );
     final panel = MouseRegion(
@@ -3178,21 +3519,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   end: Alignment.bottomRight,
                   colors: [
                     panelStart,
-                    colors.panelSoft.withValues(alpha: 0.68),
+                    colors.panelSoft.withValues(alpha: 0.92),
                   ],
                 )
               : null,
-          borderRadius: BorderRadius.circular(_panelRadius),
+          borderRadius: BorderRadius.circular(glassMode ? _panelRadius : 12),
           border: glassMode
               ? null
-              : Border.all(color: colors.border.withValues(alpha: 0.7)),
+              : Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.07)
+                      : colors.border.withValues(alpha: 0.76),
+                ),
           boxShadow: glassMode
               ? const []
               : [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.07),
-                    blurRadius: 28,
-                    offset: const Offset(0, 12),
+                    color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.08),
+                    blurRadius: 30,
+                    offset: const Offset(0, 14),
                   ),
                 ],
         ),
@@ -3200,43 +3545,67 @@ class _PlayerScreenState extends State<PlayerScreen> {
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Column(
             children: [
+              if (!glassMode)
+                Container(
+                  height: 2,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        colors.mint.withValues(alpha: 0),
+                        colors.mint.withValues(alpha: 0.7),
+                        colors.amber.withValues(alpha: 0.45),
+                        colors.amber.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 13),
+                padding: const EdgeInsets.fromLTRB(18, 17, 16, 15),
                 child: Row(
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
+                      width: 38,
+                      height: 38,
                       decoration: BoxDecoration(
-                        color: colors.mintSoft,
-                        borderRadius: BorderRadius.circular(8),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            colors.mint.withValues(alpha: 0.18),
+                            colors.mintSoft,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          color: colors.mint.withValues(alpha: 0.22),
+                        ),
                       ),
                       child: Icon(
                         Icons.tune_rounded,
-                        size: 18,
+                        size: 19,
                         color: colors.mint,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 11),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
                           '控制台',
                           style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'PLAYBACK & ENHANCEMENT',
+                          'PLAYBACK SYSTEM',
                           style: TextStyle(
                             fontFamily: 'Manrope',
                             color: colors.textMuted,
-                            fontSize: 7.5,
+                            fontSize: 8,
                             fontWeight: FontWeight.w700,
-                            letterSpacing: 0.6,
+                            letterSpacing: 0,
                           ),
                         ),
                       ],
@@ -3273,7 +3642,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 13),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 15),
                 child: _InspectorTabs(
                   selected: _inspectorTab,
                   onChanged: (tab) => setState(() => _inspectorTab = tab),
@@ -3358,10 +3727,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget _buildPlaybackInspector(LumaColors colors) {
     return ListView(
       key: const ValueKey('playback-inspector'),
-      padding: const EdgeInsets.fromLTRB(14, 16, 14, 20),
+      padding: const EdgeInsets.fromLTRB(16, 17, 16, 22),
       children: [
         _NowPlayingSummary(media: _currentMedia, duration: _duration),
-        const SizedBox(height: 20),
+        const SizedBox(height: 22),
         const _InspectorSectionLabel(title: '播放增强', trailing: 'MOTION'),
         const SizedBox(height: 9),
         _EnhancementSetting(
@@ -3415,7 +3784,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget _buildEnhancementInspector(LumaColors colors) {
     return ListView(
       key: const ValueKey('enhancement-inspector'),
-      padding: const EdgeInsets.fromLTRB(14, 16, 14, 20),
+      padding: const EdgeInsets.fromLTRB(16, 17, 16, 22),
       children: [
         const _InspectorSectionLabel(title: '实时轻超分', trailing: 'GPU'),
         const SizedBox(height: 9),
@@ -3479,7 +3848,104 @@ class _EmptyStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(color: cinematic ? Colors.black : colors.stageBackground);
+    if (cinematic) {
+      return const ColoredBox(color: Colors.black);
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF0E1411), Color(0xFF080B0A)]
+              : const [Color(0xFFFBFCFB), Color(0xFFE6ECE8)],
+        ),
+      ),
+    );
+  }
+}
+
+class _NativeStageHeader extends StatelessWidget {
+  const _NativeStageHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.luma;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? const [Color(0xCC141A17), Color(0xB30E1310)]
+              : const [Color(0xFFFFFFFF), Color(0xFFF7F9F7)],
+        ),
+        border: Border(
+          bottom: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.055)
+                : colors.borderSoft,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: colors.mint,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: colors.mint.withValues(alpha: 0.5),
+                  blurRadius: 8,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 9),
+          Text(
+            '播放舞台',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'CANVAS',
+            style: TextStyle(
+              color: colors.textMuted,
+              fontFamily: 'Manrope',
+              fontSize: 7,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0,
+            ),
+          ),
+          const Spacer(),
+          _StatusPill(
+            icon: Icons.radio_button_checked_rounded,
+            label: 'READY',
+            color: colors.mint,
+          ),
+          const SizedBox(width: 10),
+          Text(
+            'AUTO / 16:9',
+            style: TextStyle(
+              color: colors.textMuted,
+              fontFamily: 'Manrope',
+              fontSize: 8,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -3501,29 +3967,157 @@ class _EmptyStageActions extends StatelessWidget {
     final subtitleColor = cinematic
         ? const Color(0xFFC8D0D8)
         : colors.textSecondary;
+    final surface = cinematic ? const Color(0xFF121817) : colors.panelRaised;
+    final frameBorder = cinematic
+        ? Colors.white.withValues(alpha: 0.13)
+        : colors.border;
     return Center(
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(24, cinematic ? 76 : 24, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const LumaMark(size: 60),
-            const SizedBox(height: 20),
+            SizedBox(
+              width: 156,
+              height: 142,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: 24,
+                    right: 0,
+                    top: 8,
+                    bottom: 22,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: colors.mint.withValues(alpha: 0.28),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 2,
+                    top: 24,
+                    child: Container(
+                      width: 116,
+                      height: 116,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: cinematic
+                              ? const [Color(0xFF17241F), Color(0xFF090D0B)]
+                              : [colors.mint.withValues(alpha: 0.16), surface],
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: colors.mint.withValues(alpha: 0.3),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: cinematic ? 0.36 : 0.09,
+                            ),
+                            blurRadius: 28,
+                            offset: const Offset(0, 14),
+                          ),
+                        ],
+                      ),
+                      child: Stack(
+                        children: [
+                          Center(child: const LumaMark(size: 58)),
+                          Positioned(
+                            left: 14,
+                            bottom: 12,
+                            child: Text(
+                              'LUNA / 01',
+                              style: TextStyle(
+                                fontFamily: 'Manrope',
+                                color: colors.textMuted,
+                                fontSize: 7,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cinematic ? Colors.black : colors.panel,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: frameBorder),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: cinematic ? 0.3 : 0.07,
+                            ),
+                            blurRadius: 14,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: colors.amber,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'READY',
+                            style: TextStyle(
+                              color: titleColor,
+                              fontFamily: 'Manrope',
+                              fontSize: 8,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 19),
             Text(
               '打开媒体',
               style: TextStyle(
                 color: titleColor,
-                fontSize: 24,
-                height: 1.1,
-                fontWeight: FontWeight.w700,
+                fontSize: 30,
+                height: 1.06,
+                fontWeight: FontWeight.w800,
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              '选择本地视频，或粘贴网络流地址',
-              style: TextStyle(color: subtitleColor, fontSize: 12),
+              '选择一部本地影片，或接入一条网络流',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: subtitleColor,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
             Wrap(
               spacing: 10,
               runSpacing: 10,
@@ -3534,11 +4128,11 @@ class _EmptyStageActions extends StatelessWidget {
                   icon: const Icon(Icons.folder_open_rounded, size: 18),
                   label: const Text('选择本地视频'),
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(160, 44),
+                    minimumSize: const Size(168, 46),
                     backgroundColor: colors.mint,
                     foregroundColor: colors.ink,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(9),
                     ),
                   ),
                 ),
@@ -3547,15 +4141,18 @@ class _EmptyStageActions extends StatelessWidget {
                   icon: const Icon(Icons.link_rounded, size: 18),
                   label: const Text('播放网络视频 / URL'),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(172, 44),
+                    minimumSize: const Size(180, 46),
                     foregroundColor: titleColor,
+                    backgroundColor: cinematic
+                        ? Colors.white.withValues(alpha: 0.045)
+                        : colors.panel,
                     side: BorderSide(
                       color: cinematic
                           ? Colors.white.withValues(alpha: 0.22)
                           : colors.border,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(9),
                     ),
                   ),
                 ),
@@ -4067,10 +4664,15 @@ class _WindowControlButton extends StatelessWidget {
 }
 
 class _ThemeToggleButton extends StatelessWidget {
-  const _ThemeToggleButton({required this.lightTheme, required this.onPressed});
+  const _ThemeToggleButton({
+    required this.lightTheme,
+    required this.onPressed,
+    this.grouped = false,
+  });
 
   final bool lightTheme;
   final VoidCallback onPressed;
+  final bool grouped;
 
   @override
   Widget build(BuildContext context) {
@@ -4078,16 +4680,18 @@ class _ThemeToggleButton extends StatelessWidget {
     return Tooltip(
       message: lightTheme ? '切换到深色皮肤' : '切换到浅色皮肤',
       child: SizedBox(
-        width: 42,
-        height: 42,
+        width: grouped ? 38 : 42,
+        height: grouped ? 38 : 42,
         child: IconButton(
           onPressed: onPressed,
+          padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
-            backgroundColor: colors.panelRaised,
+            backgroundColor: grouped ? Colors.transparent : colors.panelRaised,
             foregroundColor: colors.textPrimary,
-            side: BorderSide(color: colors.border),
+            hoverColor: colors.mint.withValues(alpha: 0.08),
+            side: grouped ? BorderSide.none : BorderSide(color: colors.border),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(grouped ? 7 : 8),
             ),
           ),
           icon: Icon(
@@ -4105,11 +4709,13 @@ class _GlassModeActionButton extends StatelessWidget {
     required this.active,
     required this.enabled,
     required this.onPressed,
+    this.grouped = false,
   });
 
   final bool active;
   final bool enabled;
   final VoidCallback onPressed;
+  final bool grouped;
 
   @override
   Widget build(BuildContext context) {
@@ -4117,24 +4723,34 @@ class _GlassModeActionButton extends StatelessWidget {
     return Tooltip(
       message: active ? '退出玻璃播放' : '无边框玻璃播放',
       child: SizedBox(
-        width: 42,
-        height: 42,
+        width: grouped ? 38 : 42,
+        height: grouped ? 38 : 42,
         child: IconButton(
           onPressed: enabled ? onPressed : null,
+          padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
             backgroundColor: active
                 ? colors.mint.withValues(alpha: 0.18)
+                : grouped
+                ? Colors.transparent
                 : colors.panelRaised,
             foregroundColor: active ? colors.mint : colors.textPrimary,
-            disabledBackgroundColor: colors.panelRaised,
+            disabledBackgroundColor: grouped
+                ? Colors.transparent
+                : colors.panelRaised,
             disabledForegroundColor: colors.textMuted,
-            side: BorderSide(
-              color: active
-                  ? colors.mint.withValues(alpha: 0.5)
-                  : colors.border,
-            ),
+            hoverColor: colors.mint.withValues(alpha: 0.08),
+            side: grouped
+                ? active
+                      ? BorderSide(color: colors.mint.withValues(alpha: 0.34))
+                      : BorderSide.none
+                : BorderSide(
+                    color: active
+                        ? colors.mint.withValues(alpha: 0.5)
+                        : colors.border,
+                  ),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(grouped ? 7 : 8),
             ),
           ),
           icon: Icon(
@@ -4152,11 +4768,13 @@ class _UpdateActionButton extends StatelessWidget {
     required this.busy,
     required this.progress,
     required this.onPressed,
+    this.grouped = false,
   });
 
   final bool busy;
   final double? progress;
   final VoidCallback onPressed;
+  final bool grouped;
 
   @override
   Widget build(BuildContext context) {
@@ -4164,18 +4782,22 @@ class _UpdateActionButton extends StatelessWidget {
     return Tooltip(
       message: busy ? '正在检查或安装更新' : '检查更新',
       child: SizedBox(
-        width: 42,
-        height: 42,
+        width: grouped ? 38 : 42,
+        height: grouped ? 38 : 42,
         child: IconButton(
           onPressed: busy ? null : onPressed,
+          padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
-            backgroundColor: colors.panelRaised,
+            backgroundColor: grouped ? Colors.transparent : colors.panelRaised,
             foregroundColor: colors.textPrimary,
-            disabledBackgroundColor: colors.panelRaised,
+            disabledBackgroundColor: grouped
+                ? Colors.transparent
+                : colors.panelRaised,
             disabledForegroundColor: colors.textMuted,
-            side: BorderSide(color: colors.border),
+            hoverColor: colors.mint.withValues(alpha: 0.08),
+            side: grouped ? BorderSide.none : BorderSide(color: colors.border),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(grouped ? 7 : 8),
             ),
           ),
           icon: busy
@@ -4201,12 +4823,14 @@ class _DownloadActionButton extends StatelessWidget {
     required this.progress,
     required this.status,
     required this.onPressed,
+    this.grouped = false,
   });
 
   final bool downloading;
   final double? progress;
   final String status;
   final VoidCallback onPressed;
+  final bool grouped;
 
   @override
   Widget build(BuildContext context) {
@@ -4217,18 +4841,22 @@ class _DownloadActionButton extends StatelessWidget {
     return Tooltip(
       message: downloading ? progressText : '下载网络视频',
       child: SizedBox(
-        width: 42,
-        height: 42,
+        width: grouped ? 38 : 42,
+        height: grouped ? 38 : 42,
         child: IconButton(
           onPressed: downloading ? null : onPressed,
+          padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
-            backgroundColor: colors.panelRaised,
+            backgroundColor: grouped ? Colors.transparent : colors.panelRaised,
             foregroundColor: colors.textPrimary,
-            disabledBackgroundColor: colors.panelRaised,
+            disabledBackgroundColor: grouped
+                ? Colors.transparent
+                : colors.panelRaised,
             disabledForegroundColor: colors.textMuted,
-            side: BorderSide(color: colors.border),
+            hoverColor: colors.mint.withValues(alpha: 0.08),
+            side: grouped ? BorderSide.none : BorderSide(color: colors.border),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(grouped ? 7 : 8),
             ),
           ),
           icon: downloading
@@ -4320,6 +4948,7 @@ class _PlayerControls extends StatefulWidget {
     required this.playing,
     required this.volume,
     required this.rate,
+    required this.dynamicRange,
     required this.seekPreview,
     required this.interpolationEnabled,
     required this.switchingInterpolation,
@@ -4328,7 +4957,6 @@ class _PlayerControls extends StatefulWidget {
     required this.glassPlayback,
     required this.lowPerformanceMode,
     required this.onTogglePlayback,
-    required this.onSeek,
     required this.onSeekStart,
     required this.onSeekEnd,
     required this.onSeekBy,
@@ -4347,6 +4975,7 @@ class _PlayerControls extends StatefulWidget {
   final bool playing;
   final ValueNotifier<double> volume;
   final double rate;
+  final ValueNotifier<DynamicRangeInfo?> dynamicRange;
   final ValueNotifier<_SeekPreviewState?> seekPreview;
   final bool interpolationEnabled;
   final bool switchingInterpolation;
@@ -4355,7 +4984,6 @@ class _PlayerControls extends StatefulWidget {
   final bool glassPlayback;
   final bool lowPerformanceMode;
   final VoidCallback onTogglePlayback;
-  final ValueChanged<Duration> onSeek;
   final VoidCallback onSeekStart;
   final ValueChanged<Duration> onSeekEnd;
   final ValueChanged<Duration> onSeekBy;
@@ -4373,62 +5001,22 @@ class _PlayerControls extends StatefulWidget {
 }
 
 class _PlayerControlsState extends State<_PlayerControls> {
-  double? _dragValue;
-  double? _previewFraction;
+  final _dragValue = ValueNotifier<double?>(null);
   bool _timelineDragging = false;
   final GlobalKey _timelineKey = GlobalKey();
-  OverlayEntry? _seekPreviewOverlay;
 
   void _showSeekPreviewOverlay(BuildContext context) {
-    final overlay = Overlay.of(context, rootOverlay: true);
-    if (_seekPreviewOverlay == null) {
-      _seekPreviewOverlay = OverlayEntry(
-        builder: (overlayContext) {
-          final renderObject = _timelineKey.currentContext?.findRenderObject();
-          if (renderObject is! RenderBox || !renderObject.hasSize) {
-            return const SizedBox.shrink();
-          }
-          const previewWidth = 180.0;
-          final origin = renderObject.localToGlobal(Offset.zero);
-          final fraction = (_previewFraction ?? 0).clamp(0.0, 1.0);
-          final centerX = origin.dx + renderObject.size.width * fraction;
-          final screen = MediaQuery.sizeOf(overlayContext);
-          final left = (centerX - previewWidth / 2)
-              .clamp(8.0, screen.width - previewWidth - 8)
-              .toDouble();
-          final top = (origin.dy - 140)
-              .clamp(8.0, screen.height - 150)
-              .toDouble();
-          return Positioned(
-            left: left,
-            top: top,
-            width: previewWidth,
-            child: _SeekPreviewCard(preview: widget.seekPreview),
-          );
-        },
-      );
-      overlay.insert(_seekPreviewOverlay!);
-    } else {
-      _seekPreviewOverlay?.markNeedsBuild();
-    }
-  }
-
-  void _removeSeekPreviewOverlay() {
-    _seekPreviewOverlay?.remove();
-    _seekPreviewOverlay = null;
+    // Native video output is always above Flutter, so seek previews are
+    // rendered in the docked footer instead of a root overlay.
   }
 
   void _dismissSeekPreview() {
-    _removeSeekPreviewOverlay();
-    if (_previewFraction != null) {
-      setState(() => _previewFraction = null);
-    }
     widget.onSeekPreviewExit();
   }
 
   @override
   void dispose() {
-    _removeSeekPreviewOverlay();
+    _dragValue.dispose();
     super.dispose();
   }
 
@@ -4442,25 +5030,31 @@ class _PlayerControlsState extends State<_PlayerControls> {
         final isDark =
             widget.glassPlayback ||
             Theme.of(context).brightness == Brightness.dark;
-        final glassGradient = LinearGradient(
+        final controlGradient = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: widget.glassPlayback
               ? const [Color(0xD9202832), Color(0xF20A0E12)]
               : isDark
-              ? const [Color(0xF21A232B), Color(0xF210161C), Color(0xF2070B0F)]
-              : const [Color(0xF2FFFFFF), Color(0xF2FFFFFF), Color(0xF2FFFFFF)],
-          stops: widget.glassPlayback ? const [0, 1] : const [0, 0.48, 1],
+              ? const [Color(0xF2141A17), Color(0xF50A0E0C)]
+              : const [Color(0xFCFFFFFF), Color(0xF8F5F7F5)],
+          stops: const [0, 1],
         );
-        final glassRadius = widget.glassPlayback ? 16.0 : 14.0;
+        final glassRadius = widget.glassPlayback ? 16.0 : 12.0;
         return Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(glassRadius),
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(
-                color: Color(0x55000000),
-                blurRadius: 18,
-                offset: Offset(0, 6),
+                color: Colors.black.withValues(
+                  alpha: widget.glassPlayback
+                      ? 0.33
+                      : isDark
+                      ? 0.32
+                      : 0.09,
+                ),
+                blurRadius: widget.glassPlayback ? 18 : 22,
+                offset: const Offset(0, 7),
               ),
             ],
           ),
@@ -4473,14 +5067,14 @@ class _PlayerControlsState extends State<_PlayerControls> {
               ),
               child: Container(
                 padding: EdgeInsets.fromLTRB(
-                  compact ? 10 : 14,
+                  compact ? 10 : 15,
                   8,
-                  compact ? 10 : 14,
+                  compact ? 10 : 15,
                   10,
                 ),
                 decoration: BoxDecoration(
-                  gradient: glassGradient,
-                  border: isDark
+                  gradient: controlGradient,
+                  border: widget.glassPlayback
                       ? Border(
                           top: BorderSide(
                             color: Colors.white.withValues(alpha: 0.2),
@@ -4495,7 +5089,11 @@ class _PlayerControlsState extends State<_PlayerControls> {
                             color: Colors.black.withValues(alpha: 0.5),
                           ),
                         )
-                      : Border.all(color: colors.controlBorder),
+                      : Border.all(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.075)
+                              : colors.controlBorder,
+                        ),
                   borderRadius: BorderRadius.circular(glassRadius),
                 ),
                 child: Column(
@@ -4650,114 +5248,118 @@ class _PlayerControlsState extends State<_PlayerControls> {
         return ValueListenableBuilder<Duration>(
           valueListenable: widget.position,
           builder: (context, position, child) {
-            final colors = context.luma;
-            final totalMillis = duration.inMilliseconds.toDouble();
-            final currentMillis = position.inMilliseconds
-                .clamp(0, duration.inMilliseconds)
-                .toDouble();
-            final sliderValue = (_dragValue ?? currentMillis)
-                .clamp(0, totalMillis <= 0 ? 1 : totalMillis)
-                .toDouble();
-            final live = duration <= Duration.zero;
-            return Row(
-              children: [
-                SizedBox(
-                  width: 48,
-                  child: Text(
-                    formatDuration(position),
-                    style: TextStyle(
-                      color: colors.controlTextSecondary,
-                      fontSize: 10,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      return MouseRegion(
-                        key: _timelineKey,
-                        onHover: live
-                            ? null
-                            : (event) {
-                                if (_timelineDragging) {
-                                  return;
-                                }
-                                final next =
-                                    (event.localPosition.dx /
-                                            constraints.maxWidth)
-                                        .clamp(0.0, 1.0)
-                                        .toDouble();
-                                setState(() => _previewFraction = next);
-                                _showSeekPreviewOverlay(context);
-                                widget.onSeekPreview(
-                                  Duration(
-                                    milliseconds:
-                                        (duration.inMilliseconds * next)
-                                            .round(),
-                                  ),
-                                );
-                              },
-                        onExit: (_) {
-                          _dismissSeekPreview();
-                        },
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          alignment: Alignment.center,
-                          children: [
-                            Slider(
-                              value: totalMillis <= 0 ? 0 : sliderValue,
-                              max: totalMillis <= 0 ? 1 : totalMillis,
-                              onChangeStart: live
-                                  ? null
-                                  : (value) {
-                                      setState(() {
-                                        _dragValue = value;
-                                        _timelineDragging = true;
-                                      });
-                                      _dismissSeekPreview();
-                                      widget.onSeekStart();
-                                    },
-                              onChanged: live
-                                  ? null
-                                  : (value) {
-                                      setState(() => _dragValue = value);
-                                      widget.onSeek(
-                                        Duration(milliseconds: value.round()),
-                                      );
-                                    },
-                              onChangeEnd: live
-                                  ? null
-                                  : (value) {
-                                      setState(() {
-                                        _dragValue = null;
-                                        _timelineDragging = false;
-                                      });
-                                      _dismissSeekPreview();
-                                      widget.onSeekEnd(
-                                        Duration(milliseconds: value.round()),
-                                      );
-                                    },
-                            ),
-                          ],
+            return ValueListenableBuilder<double?>(
+              valueListenable: _dragValue,
+              builder: (context, dragValue, child) {
+                final colors = context.luma;
+                final totalMillis = duration.inMilliseconds.toDouble();
+                final currentMillis = position.inMilliseconds
+                    .clamp(0, duration.inMilliseconds)
+                    .toDouble();
+                final timelineMillis = (dragValue ?? currentMillis)
+                    .clamp(0, totalMillis <= 0 ? 1 : totalMillis)
+                    .toDouble();
+                final timelinePosition = Duration(
+                  milliseconds: timelineMillis.round(),
+                );
+                final sliderValue = dragValue ?? currentMillis;
+                final live = duration <= Duration.zero;
+                return Row(
+                  children: [
+                    SizedBox(
+                      width: 48,
+                      child: Text(
+                        formatDuration(timelinePosition),
+                        style: TextStyle(
+                          color: colors.controlTextSecondary,
+                          fontSize: 10,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
-                      );
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: 56,
-                  child: Text(
-                    live ? '--:--' : formatDuration(duration),
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      color: colors.controlTextSecondary,
-                      fontSize: 10,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
-                ),
-              ],
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          return MouseRegion(
+                            key: _timelineKey,
+                            onHover: live
+                                ? null
+                                : (event) {
+                                    if (_timelineDragging) {
+                                      return;
+                                    }
+                                    final next =
+                                        (event.localPosition.dx /
+                                                constraints.maxWidth)
+                                            .clamp(0.0, 1.0)
+                                            .toDouble();
+                                    _showSeekPreviewOverlay(context);
+                                    widget.onSeekPreview(
+                                      Duration(
+                                        milliseconds:
+                                            (duration.inMilliseconds * next)
+                                                .round(),
+                                      ),
+                                    );
+                                  },
+                            onExit: (_) {
+                              _dismissSeekPreview();
+                            },
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              alignment: Alignment.center,
+                              children: [
+                                Slider(
+                                  value: totalMillis <= 0 ? 0 : sliderValue,
+                                  max: totalMillis <= 0 ? 1 : totalMillis,
+                                  onChangeStart: live
+                                      ? null
+                                      : (value) {
+                                          _dragValue.value = value;
+                                          _timelineDragging = true;
+                                          _dismissSeekPreview();
+                                          widget.onSeekStart();
+                                        },
+                                  onChanged: live
+                                      ? null
+                                      : (value) {
+                                          _dragValue.value = value;
+                                        },
+                                  onChangeEnd: live
+                                      ? null
+                                      : (value) {
+                                          _dragValue.value = null;
+                                          _timelineDragging = false;
+                                          _dismissSeekPreview();
+                                          widget.onSeekEnd(
+                                            Duration(
+                                              milliseconds: value.round(),
+                                            ),
+                                          );
+                                        },
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 56,
+                      child: Text(
+                        live ? '--:--' : formatDuration(duration),
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          color: colors.controlTextSecondary,
+                          fontSize: 10,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    _DynamicRangeBadge(dynamicRange: widget.dynamicRange),
+                  ],
+                );
+              },
             );
           },
         );
@@ -4770,6 +5372,72 @@ class _PlayerControlsState extends State<_PlayerControls> {
       return '${rate.toStringAsFixed(1)}×';
     }
     return '${rate.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}×';
+  }
+}
+
+class _DynamicRangeBadge extends StatelessWidget {
+  const _DynamicRangeBadge({required this.dynamicRange});
+
+  final ValueNotifier<DynamicRangeInfo?> dynamicRange;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<DynamicRangeInfo?>(
+      valueListenable: dynamicRange,
+      builder: (context, info, child) {
+        if (info == null) {
+          return const SizedBox.shrink();
+        }
+        final colors = context.luma;
+        final color = info.isDolbyVision ? colors.mint : colors.amber;
+        final label = info.isDolbyVision
+            ? info.dolbyVisionProfile == null
+                  ? '杜比视界'
+                  : '杜比视界 P${info.dolbyVisionProfile}'
+            : info.badgeLabel;
+        return Tooltip(
+          message: info.detailLabel,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Container(
+              height: 20,
+              constraints: const BoxConstraints(maxWidth: 108),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: color.withValues(alpha: 0.42)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    info.isDolbyVision
+                        ? Icons.high_quality_rounded
+                        : Icons.hdr_on_rounded,
+                    size: 12,
+                    color: color,
+                  ),
+                  const SizedBox(width: 3),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -4895,8 +5563,14 @@ class _RoundControl extends StatelessWidget {
                 : active
                 ? highlight
                 : colors.controlTextPrimary,
+            hoverColor: prominent
+                ? colors.mint.withValues(alpha: 0.9)
+                : colors.controlTextPrimary.withValues(alpha: 0.06),
+            highlightColor: prominent
+                ? colors.mint
+                : colors.controlTextPrimary.withValues(alpha: 0.1),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(prominent ? 999 : 8),
             ),
           ),
           icon: Icon(icon, size: prominent ? 25 : 20),
@@ -4993,85 +5667,173 @@ class _NowPlayingSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.luma;
     final current = media;
-    if (current == null) {
-      return Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: colors.panelSoft,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: colors.borderSoft),
-        ),
-        child: Text(
-          '尚未选择媒体',
-          style: TextStyle(color: colors.textMuted, fontSize: 12),
-        ),
-      );
-    }
-    final extension = current.source.split('.').last.toUpperCase();
+    final extension = current?.source.split('.').last.toUpperCase() ?? '';
     final localSourceLabel =
-        current.source.contains('.') && extension.length <= 5
+        current != null && current.source.contains('.') && extension.length <= 5
         ? '$extension 本地文件'
         : '本地文件';
+    final sourceLabel = current == null
+        ? '本地文件或网络地址'
+        : current.isNetwork
+        ? sourceHost(current.source)
+        : localSourceLabel;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.panelSoft,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            colors.panelRaised,
+            colors.panelSoft.withValues(alpha: 0.82),
+          ],
+        ),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.borderSoft),
+        border: Border.all(
+          color: current == null
+              ? colors.borderSoft
+              : colors.mint.withValues(alpha: 0.18),
+        ),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            current.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 14,
-              height: 1.4,
-              fontWeight: FontWeight.w600,
+          Container(
+            width: 72,
+            height: 92,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: current == null
+                    ? [
+                        colors.panelSoft,
+                        colors.background.withValues(alpha: 0.9),
+                      ]
+                    : [
+                        colors.mint.withValues(alpha: 0.26),
+                        const Color(0xFF0A1C17),
+                      ],
+              ),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: current == null
+                    ? colors.borderSoft
+                    : Colors.white.withValues(alpha: 0.08),
+              ),
+            ),
+            child: Stack(
+              children: [
+                Center(
+                  child: current == null
+                      ? const LumaMark(size: 32)
+                      : Icon(
+                          current.isNetwork
+                              ? Icons.language_rounded
+                              : Icons.movie_outlined,
+                          color: colors.mint,
+                          size: 30,
+                        ),
+                ),
+                Positioned(
+                  left: 8,
+                  right: 8,
+                  bottom: 7,
+                  child: Text(
+                    current == null
+                        ? 'REEL 01'
+                        : current.isNetwork
+                        ? isHlsSource(current.source)
+                              ? 'HLS'
+                              : 'STREAM'
+                        : extension.length <= 5
+                        ? extension
+                        : 'LOCAL',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Manrope',
+                      color: current == null
+                          ? colors.textMuted
+                          : Colors.white.withValues(alpha: 0.74),
+                      fontSize: 7,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 7),
-          Row(
-            children: [
-              _StatusPill(
-                icon: current.isNetwork
-                    ? Icons.wifi_rounded
-                    : Icons.folder_outlined,
-                label: current.isNetwork
-                    ? isHlsSource(current.source)
-                          ? 'HLS'
-                          : 'URL'
-                    : 'LOCAL',
-                color: colors.textSecondary,
+          const SizedBox(width: 12),
+          Expanded(
+            child: SizedBox(
+              height: 92,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    current?.title ?? '等待一段影像',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.3,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _StatusPill(
+                        icon: current == null
+                            ? Icons.radio_button_checked_rounded
+                            : current.isNetwork
+                            ? Icons.wifi_rounded
+                            : Icons.folder_outlined,
+                        label: current == null
+                            ? 'READY'
+                            : current.isNetwork
+                            ? isHlsSource(current.source)
+                                  ? 'HLS'
+                                  : 'URL'
+                            : 'LOCAL',
+                        color: current == null
+                            ? colors.mint
+                            : colors.textSecondary,
+                      ),
+                      const Spacer(),
+                      ValueListenableBuilder<Duration>(
+                        valueListenable: duration,
+                        builder: (context, value, child) {
+                          return Text(
+                            value > Duration.zero
+                                ? formatDuration(value)
+                                : '--:--',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Text(
+                    sourceLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 9, color: colors.textMuted),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  current.isNetwork
-                      ? sourceHost(current.source)
-                      : localSourceLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10, color: colors.textMuted),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          ValueListenableBuilder<Duration>(
-            valueListenable: duration,
-            builder: (context, value, child) {
-              return Text(
-                value > Duration.zero ? formatDuration(value) : '时长未知',
-                style: TextStyle(
-                  color: colors.textMuted,
-                  fontSize: 10,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              );
-            },
+            ),
           ),
         ],
       ),
@@ -5283,9 +6045,6 @@ class _InspectorTabButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? colors.panelRaised : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected ? colors.border : Colors.transparent,
-            ),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -5323,19 +6082,35 @@ class _InspectorSectionLabel extends StatelessWidget {
     final colors = context.luma;
     return Row(
       children: [
+        Container(
+          width: 5,
+          height: 5,
+          decoration: BoxDecoration(color: colors.mint, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 7),
         Text(
           title,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
         ),
-        const Spacer(),
-        Text(
-          trailing,
-          style: TextStyle(
-            fontFamily: 'Manrope',
-            color: colors.textMuted,
-            fontSize: 8,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.7,
+        const SizedBox(width: 10),
+        Expanded(child: Divider(color: colors.borderSoft, height: 1)),
+        const SizedBox(width: 9),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: colors.panelSoft,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: colors.borderSoft),
+          ),
+          child: Text(
+            trailing,
+            style: TextStyle(
+              fontFamily: 'Manrope',
+              color: colors.textMuted,
+              fontSize: 7,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0,
+            ),
           ),
         ),
       ],
@@ -5369,17 +6144,33 @@ class _EnhancementSetting extends StatelessWidget {
     final colors = context.luma;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
-      padding: const EdgeInsets.fromLTRB(11, 11, 8, 11),
+      padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
       decoration: BoxDecoration(
-        color: enabled
-            ? activeColor.withValues(alpha: 0.075)
-            : colors.panelSoft,
-        borderRadius: BorderRadius.circular(_cardRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: enabled
+              ? [
+                  activeColor.withValues(alpha: 0.105),
+                  colors.panelSoft.withValues(alpha: 0.94),
+                ]
+              : [colors.panelSoft, colors.panelRaised.withValues(alpha: 0.58)],
+        ),
+        borderRadius: BorderRadius.circular(9),
         border: Border.all(
           color: enabled
               ? activeColor.withValues(alpha: 0.34)
               : colors.borderSoft,
         ),
+        boxShadow: enabled
+            ? [
+                BoxShadow(
+                  color: activeColor.withValues(alpha: 0.08),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ]
+            : null,
       ),
       child: Row(
         children: [
@@ -5389,8 +6180,13 @@ class _EnhancementSetting extends StatelessWidget {
             decoration: BoxDecoration(
               color: enabled
                   ? activeColor.withValues(alpha: 0.14)
-                  : colors.panelRaised,
-              borderRadius: BorderRadius.circular(_controlRadius),
+                  : colors.panelRaised.withValues(alpha: 0.9),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: enabled
+                    ? activeColor.withValues(alpha: 0.2)
+                    : colors.borderSoft,
+              ),
             ),
             child: Icon(
               icon,
@@ -5471,12 +6267,19 @@ class _AiSubtitleSetting extends StatelessWidget {
     final languageLabel =
         AiSubtitleService.supportedLanguages[language] ?? '中文';
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: enabled
-            ? activeColor.withValues(alpha: 0.075)
-            : colors.panelSoft.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(_cardRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: enabled
+              ? [
+                  activeColor.withValues(alpha: 0.105),
+                  colors.panelSoft.withValues(alpha: 0.94),
+                ]
+              : [colors.panelSoft.withValues(alpha: 0.8), colors.panelRaised],
+        ),
+        borderRadius: BorderRadius.circular(9),
         border: Border.all(
           color: enabled
               ? activeColor.withValues(alpha: 0.34)
@@ -5495,6 +6298,11 @@ class _AiSubtitleSetting extends StatelessWidget {
                       ? activeColor.withValues(alpha: 0.14)
                       : colors.panelRaised,
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: enabled
+                        ? activeColor.withValues(alpha: 0.2)
+                        : colors.borderSoft,
+                  ),
                 ),
                 child: Icon(
                   enabled
@@ -5625,8 +6433,10 @@ class _RecentMediaTile extends StatelessWidget {
     final colors = context.luma;
     return Container(
       decoration: BoxDecoration(
-        color: active ? colors.mintSoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
+        color: active
+            ? colors.mintSoft.withValues(alpha: 0.86)
+            : colors.panelSoft.withValues(alpha: 0.58),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: active
               ? colors.mint.withValues(alpha: 0.3)
@@ -5635,10 +6445,10 @@ class _RecentMediaTile extends StatelessWidget {
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(_controlRadius),
+          borderRadius: BorderRadius.circular(8),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
             child: Row(
@@ -5650,7 +6460,12 @@ class _RecentMediaTile extends StatelessWidget {
                     color: active
                         ? colors.mint.withValues(alpha: 0.12)
                         : colors.panelSoft,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(
+                      color: active
+                          ? colors.mint.withValues(alpha: 0.2)
+                          : colors.borderSoft,
+                    ),
                   ),
                   child: Icon(
                     media.isNetwork
@@ -5716,10 +6531,34 @@ class _RecentEmptyState extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(20),
-        child: Text(
-          '最近播放会显示在这里',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: colors.textMuted, fontSize: 11),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: colors.panelSoft,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.borderSoft),
+              ),
+              child: Icon(
+                Icons.video_library_outlined,
+                size: 18,
+                color: colors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '最近播放会显示在这里',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
       ),
     );

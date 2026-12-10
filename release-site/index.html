@@ -3,2024 +3,577 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Luna Player 是面向 Windows 10 / 11 的轻量视频播放器，支持 Anime4K、Real-ESRGAN、AI 实时字幕与 HLS/m3u8 在线播放。">
-  <meta name="theme-color" content="#f5f6f3">
+  <meta name="description" content="Luna Player（LunaPlayer）是面向 Windows 10/11 的本地与网络视频播放器，支持 HDR10/HLG 原生输出、杜比视界识别、Anime4K、Real-ESRGAN、AI 实时字幕、HLS/m3u8、M4S 与 Bilibili 视频页解析。提供安装版、单文件版和便携版下载。">
+  <meta name="keywords" content="Luna Player,LunaPlayer,Luna播放器,Windows视频播放器,HDR播放器,杜比视界播放器,Dolby Vision,Anime4K播放器,AI字幕,Bilibili播放器,m3u8播放器,m4s播放器">
+  <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
+  <meta name="applicable-device" content="pc,mobile">
+  <meta name="theme-color" content="#05080b">
+  <link rel="canonical" href="https://lunaplayer.xiangwhy.fun/">
+  <link rel="alternate" hreflang="zh-CN" href="https://lunaplayer.xiangwhy.fun/">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://lunaplayer.xiangwhy.fun/sitemap.xml">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <title>Luna Player - Windows 视频播放器下载</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --bg: #f5f6f3;
-      --surface: #ffffff;
-      --surface-soft: #edf3ef;
-      --surface-dark: #17211e;
-      --ink: #18211f;
-      --ink-soft: #3e4d48;
-      --muted: #66746f;
-      --line: #d9dfdc;
-      --line-strong: #bfc9c4;
-      --accent: #0a8067;
-      --accent-hover: #086653;
-      --accent-soft: #dff3ec;
-      --accent-bright: #76d9bd;
-      --warning: #a75b20;
-      --danger: #b43b32;
-      --shadow: 0 18px 48px rgba(24, 33, 31, 0.12);
-      --radius: 10px;
-    }
-
-    *,
-    *::before,
-    *::after {
-      box-sizing: border-box;
-    }
-
-    html {
-      scroll-behavior: smooth;
-      scroll-padding-top: 84px;
-    }
-
-    body {
-      margin: 0;
-      min-width: 320px;
-      background: var(--bg);
-      color: var(--ink);
-      font: 15px/1.65 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-      text-rendering: optimizeLegibility;
-    }
-
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0 0 auto;
-      height: 3px;
-      background: var(--accent);
-      z-index: 50;
-    }
-
-    [hidden] {
-      display: none !important;
-    }
-
-    img,
-    svg {
-      display: block;
-    }
-
-    img {
-      max-width: 100%;
-    }
-
-    a {
-      color: inherit;
-    }
-
-    button,
-    a {
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    button {
-      font: inherit;
-    }
-
-    code {
-      font-family: "Cascadia Mono", "Consolas", monospace;
-    }
-
-    :focus-visible {
-      outline: 3px solid #1c9b80;
-      outline-offset: 3px;
-    }
-
-    .skip-link {
-      position: fixed;
-      top: 10px;
-      left: 12px;
-      z-index: 100;
-      padding: 9px 14px;
-      border-radius: 6px;
-      background: var(--surface-dark);
-      color: #fff;
-      text-decoration: none;
-      transform: translateY(-150%);
-    }
-
-    .skip-link:focus {
-      transform: translateY(0);
-    }
-
-    .sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      margin: -1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-      border: 0;
-    }
-
-    .container {
-      width: min(1180px, calc(100% - 48px));
-      margin-inline: auto;
-    }
-
-    .site-header {
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      border-bottom: 1px solid rgba(191, 201, 196, 0.72);
-      background: rgba(245, 246, 243, 0.94);
-      backdrop-filter: blur(14px);
-    }
-
-    .header-inner {
-      min-height: 68px;
-      display: flex;
-      align-items: center;
-      gap: 28px;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 11px;
-      flex: 0 0 auto;
-      color: var(--ink);
-      text-decoration: none;
-    }
-
-    .brand-mark {
-      width: 36px;
-      height: 36px;
-      display: grid;
-      place-items: center;
-      flex: 0 0 auto;
-      border-radius: 9px;
-      background: var(--accent);
-      color: #fff;
-      box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.12);
-    }
-
-    .brand-mark svg {
-      width: 19px;
-      height: 19px;
-      fill: currentColor;
-      stroke: none;
-    }
-
-    .brand-copy {
-      display: grid;
-      line-height: 1.05;
-    }
-
-    .brand-copy strong {
-      font-size: 17px;
-      letter-spacing: 0;
-    }
-
-    .brand-copy span {
-      margin-top: 5px;
-      color: var(--muted);
-      font-size: 9px;
-      font-weight: 700;
-      letter-spacing: 0;
-    }
-
-    .site-nav {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      margin-left: auto;
-    }
-
-    .site-nav a {
-      min-height: 40px;
-      display: inline-flex;
-      align-items: center;
-      padding: 0 12px;
-      border-radius: 6px;
-      color: var(--ink-soft);
-      font-size: 13px;
-      font-weight: 600;
-      text-decoration: none;
-    }
-
-    .site-nav a:hover {
-      background: #e8ece9;
-      color: var(--ink);
-    }
-
-    .header-action {
-      min-height: 38px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      padding: 0 14px;
-      border: 1px solid var(--line-strong);
-      border-radius: 7px;
-      background: var(--surface);
-      color: var(--ink);
-      font-size: 13px;
-      font-weight: 700;
-      text-decoration: none;
-    }
-
-    .header-action:hover {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-    }
-
-    .header-action svg {
-      width: 16px;
-      height: 16px;
-      stroke: currentColor;
-      stroke-width: 2;
-      fill: none;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .hero {
-      display: grid;
-      grid-template-columns: minmax(0, 0.94fr) minmax(460px, 1.06fr);
-      align-items: center;
-      gap: 64px;
-      padding-block: 58px 62px;
-    }
-
-    .eyebrow {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      margin: 0 0 14px;
-      color: var(--accent-hover);
-      font-size: 12px;
-      font-weight: 800;
-      letter-spacing: 0;
-      text-transform: uppercase;
-    }
-
-    .eyebrow::before {
-      content: "";
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 0 4px var(--accent-soft);
-    }
-
-    h1 {
-      margin: 0;
-      font-size: 46px;
-      line-height: 1.06;
-      letter-spacing: 0;
-    }
-
-    .hero-subtitle {
-      margin: 8px 0 18px;
-      color: var(--ink-soft);
-      font-size: 20px;
-      font-weight: 600;
-      line-height: 1.45;
-    }
-
-    .hero-lead {
-      max-width: 610px;
-      margin: 0;
-      color: var(--muted);
-      font-size: 15px;
-      line-height: 1.8;
-    }
-
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 28px;
-    }
-
-    .button {
-      min-height: 48px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      padding: 0 18px;
-      border: 1px solid transparent;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 750;
-      line-height: 1.25;
-      text-decoration: none;
-      transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
-    }
-
-    .button:hover {
-      transform: translateY(-1px);
-    }
-
-    .button svg {
-      width: 18px;
-      height: 18px;
-      flex: 0 0 auto;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .button-primary {
-      background: var(--accent);
-      color: #fff;
-    }
-
-    .button-primary:hover {
-      background: var(--accent-hover);
-    }
-
-    .button-secondary {
-      border-color: var(--line-strong);
-      background: var(--surface);
-      color: var(--ink);
-    }
-
-    .button-secondary:hover {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-    }
-
-    .button-copy {
-      display: grid;
-      text-align: left;
-    }
-
-    .button-copy small {
-      margin-top: 2px;
-      color: rgba(255, 255, 255, 0.82);
-      font-size: 10px;
-      font-weight: 600;
-    }
-
-    .button-secondary .button-copy small {
-      color: var(--muted);
-    }
-
-    .release-meta {
-      min-height: 24px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 7px;
-      margin-top: 15px;
-      color: var(--muted);
-      font-size: 12px;
-    }
-
-    .release-meta .divider {
-      color: var(--line-strong);
-    }
-
-    .preview {
-      margin: 0;
-      min-width: 0;
-      overflow: hidden;
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
-      background: var(--surface);
-      box-shadow: var(--shadow);
-    }
-
-    .preview-toolbar {
-      min-height: 46px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 6px 8px 6px 14px;
-      border-bottom: 1px solid var(--line);
-      background: #f9faf8;
-    }
-
-    .preview-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      color: var(--ink-soft);
-      font-size: 11px;
-      font-weight: 700;
-    }
-
-    .preview-label svg {
-      width: 15px;
-      height: 15px;
-      fill: none;
-      stroke: var(--accent);
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .segmented {
-      display: inline-flex;
-      gap: 2px;
-      padding: 3px;
-      border: 1px solid var(--line);
-      border-radius: 7px;
-      background: #eef1ef;
-    }
-
-    .segmented button {
-      min-width: 52px;
-      min-height: 28px;
-      padding: 0 9px;
-      border: 0;
-      border-radius: 5px;
-      background: transparent;
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .segmented button[aria-pressed="true"] {
-      background: var(--surface-dark);
-      color: #fff;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
-    }
-
-    .preview-media {
-      aspect-ratio: 16 / 10;
-      overflow: hidden;
-      background: #101714;
-    }
-
-    .preview-media img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: top center;
-    }
-
-    .preview figcaption {
-      min-height: 38px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 8px 13px;
-      border-top: 1px solid var(--line);
-      color: var(--muted);
-      font-size: 11px;
-    }
-
-    .preview figcaption span:last-child {
-      flex: 0 0 auto;
-      color: var(--ink-soft);
-      font-weight: 650;
-    }
-
-    .section {
-      padding-block: 76px;
-      border-top: 1px solid var(--line);
-    }
-
-    .section-heading {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(280px, 390px);
-      align-items: end;
-      gap: 56px;
-      margin-bottom: 30px;
-    }
-
-    .section-kicker {
-      margin: 0 0 7px;
-      color: var(--accent-hover);
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0;
-      text-transform: uppercase;
-    }
-
-    h2 {
-      margin: 0;
-      font-size: 30px;
-      line-height: 1.22;
-      letter-spacing: 0;
-    }
-
-    .section-summary {
-      margin: 0;
-      color: var(--muted);
-      font-size: 13px;
-      line-height: 1.7;
-    }
-
-    .changelog-list {
-      border-top: 1px solid var(--line);
-    }
-
-    .changelog-entry {
-      display: grid;
-      grid-template-columns: 190px minmax(0, 1fr);
-      gap: 42px;
-      padding: 28px 0;
-      border-bottom: 1px solid var(--line);
-    }
-
-    .changelog-meta {
-      display: grid;
-      align-content: start;
-      gap: 7px;
-    }
-
-    .changelog-version {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .changelog-version strong {
-      font-size: 24px;
-      line-height: 1.1;
-    }
-
-    .changelog-current {
-      display: inline-flex;
-      align-items: center;
-      min-height: 22px;
-      padding: 0 8px;
-      border: 1px solid #9ccfbe;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent-hover);
-      font-size: 10px;
-      font-weight: 800;
-    }
-
-    .changelog-date {
-      color: var(--muted);
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .changelog-body h3 {
-      margin: 0;
-      font-size: 17px;
-      line-height: 1.4;
-    }
-
-    .changelog-body ul {
-      display: grid;
-      gap: 8px;
-      margin: 12px 0 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .changelog-body li {
-      position: relative;
-      padding-left: 16px;
-      color: var(--ink-soft);
-      font-size: 13px;
-      line-height: 1.7;
-    }
-
-    .changelog-body li::before {
-      content: "";
-      position: absolute;
-      top: 0.72em;
-      left: 0;
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: var(--accent);
-    }
-
-    .alert {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-      margin-bottom: 20px;
-      padding: 14px 16px;
-      border: 1px solid #e1b7aa;
-      border-radius: 8px;
-      background: #fff5f1;
-      color: #713126;
-    }
-
-    .alert svg {
-      width: 19px;
-      height: 19px;
-      flex: 0 0 auto;
-      margin-top: 1px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .alert strong {
-      display: block;
-      font-size: 13px;
-    }
-
-    .alert p {
-      margin: 2px 0 0;
-      color: #844b40;
-      font-size: 12px;
-    }
-
-    .release-layout {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 360px;
-      align-items: start;
-      gap: 20px;
-    }
-
-    .download-group {
-      overflow: hidden;
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
-      background: var(--surface);
-    }
-
-    .download-option {
-      display: grid;
-      grid-template-columns: 48px minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 18px;
-      padding: 23px 24px;
-      border-bottom: 1px solid var(--line);
-    }
-
-    .download-option:last-child {
-      border-bottom: 0;
-    }
-
-    .download-option.recommended {
-      background: #f1f8f5;
-    }
-
-    .option-icon {
-      width: 48px;
-      height: 48px;
-      display: grid;
-      place-items: center;
-      border: 1px solid #c7ddd5;
-      border-radius: 9px;
-      background: var(--surface);
-      color: var(--accent);
-    }
-
-    .option-icon svg {
-      width: 23px;
-      height: 23px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.8;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .option-content {
-      min-width: 0;
-    }
-
-    .option-title {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 9px;
-    }
-
-    .option-title h3 {
-      margin: 0;
-      font-size: 18px;
-      line-height: 1.3;
-    }
-
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      min-height: 22px;
-      padding: 0 8px;
-      border-radius: 999px;
-      background: var(--accent);
-      color: #fff;
-      font-size: 10px;
-      font-weight: 750;
-      line-height: 1;
-    }
-
-    .option-content > p {
-      margin: 5px 0 0;
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.6;
-    }
-
-    .file-facts {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px 20px;
-      margin: 11px 0 0;
-      padding: 0;
-      color: var(--muted);
-      font-size: 11px;
-      list-style: none;
-    }
-
-    .file-facts li {
-      display: flex;
-      min-width: 0;
-      gap: 5px;
-    }
-
-    .file-facts strong {
-      max-width: 190px;
-      overflow: hidden;
-      color: var(--ink-soft);
-      font-weight: 650;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .download-button {
-      min-width: 118px;
-      min-height: 40px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      padding: 0 13px;
-      border: 1px solid var(--accent);
-      border-radius: 7px;
-      background: var(--accent);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 750;
-      text-decoration: none;
-    }
-
-    .download-button:hover {
-      border-color: var(--accent-hover);
-      background: var(--accent-hover);
-    }
-
-    .download-button.secondary {
-      border-color: var(--line-strong);
-      background: var(--surface);
-      color: var(--ink);
-    }
-
-    .download-button.secondary:hover {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-    }
-
-    .download-button svg {
-      width: 15px;
-      height: 15px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .checksum {
-      margin-top: 14px;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.55);
-    }
-
-    .checksum summary {
-      min-height: 44px;
-      display: flex;
-      align-items: center;
-      padding: 0 14px;
-      color: var(--ink-soft);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .checksum-body {
-      display: grid;
-      gap: 10px;
-      padding: 0 14px 14px;
-    }
-
-    .checksum-row {
-      display: grid;
-      grid-template-columns: 76px minmax(0, 1fr);
-      gap: 10px;
-      font-size: 11px;
-    }
-
-    .checksum-row span {
-      color: var(--muted);
-    }
-
-    .checksum code {
-      color: var(--ink-soft);
-      overflow-wrap: anywhere;
-    }
-
-    .release-panel {
-      overflow: hidden;
-      border: 1px solid #26332f;
-      border-radius: var(--radius);
-      background: var(--surface-dark);
-      color: #f4f8f6;
-    }
-
-    .release-panel-head {
-      padding: 24px 24px 19px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-    }
-
-    .release-panel-head p {
-      margin: 0 0 7px;
-      color: var(--accent-bright);
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 0;
-      text-transform: uppercase;
-    }
-
-    .version-line {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .version-line strong {
-      font-size: 30px;
-      line-height: 1.2;
-    }
-
-    .version-line span {
-      color: #aebbb6;
-      font-size: 11px;
-    }
-
-    .release-panel-body {
-      padding: 20px 24px 24px;
-    }
-
-    .release-panel-body h3 {
-      margin: 0 0 7px;
-      font-size: 13px;
-    }
-
-    .release-panel-body p {
-      margin: 0;
-      color: #b8c4c0;
-      font-size: 12px;
-      line-height: 1.75;
-      overflow-wrap: anywhere;
-    }
-
-    .release-panel-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-top: 20px;
-      padding-top: 15px;
-      border-top: 1px solid rgba(255, 255, 255, 0.12);
-    }
-
-    .release-panel-footer span {
-      color: #aebbb6;
-      font-size: 11px;
-    }
-
-    .release-panel-footer a {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      color: var(--accent-bright);
-      font-size: 11px;
-      font-weight: 700;
-      text-decoration: none;
-    }
-
-    .release-panel-footer a:hover {
-      text-decoration: underline;
-    }
-
-    .release-panel-footer svg {
-      width: 13px;
-      height: 13px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .noscript-note {
-      margin: 16px 0 0;
-      padding: 11px 13px;
-      border-left: 3px solid var(--warning);
-      background: #fff7ed;
-      color: #72441e;
-      font-size: 12px;
-    }
-
-    .feature-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-top: 1px solid var(--line-strong);
-      border-left: 1px solid var(--line);
-    }
-
-    .feature {
-      min-height: 214px;
-      padding: 24px 22px 22px;
-      border-right: 1px solid var(--line);
-      border-bottom: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.5);
-    }
-
-    .feature-icon {
-      width: 36px;
-      height: 36px;
-      display: grid;
-      place-items: center;
-      margin-bottom: 20px;
-      border: 1px solid #c4d9d1;
-      border-radius: 8px;
-      background: var(--surface);
-      color: var(--accent);
-    }
-
-    .feature-icon svg {
-      width: 19px;
-      height: 19px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.85;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .feature h3 {
-      margin: 0 0 8px;
-      font-size: 14px;
-      line-height: 1.4;
-    }
-
-    .feature p {
-      margin: 0;
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.7;
-    }
-
-    .gallery {
-      display: grid;
-      grid-template-columns: minmax(0, 1.28fr) minmax(300px, 0.72fr);
-      gap: 16px;
-      align-items: start;
-    }
-
-    .figure {
-      margin: 0;
-      min-width: 0;
-      overflow: hidden;
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
-      background: var(--surface);
-    }
-
-    .figure img {
-      width: 100%;
-      height: auto;
-      aspect-ratio: 16 / 10;
-      object-fit: cover;
-      object-position: top center;
-      background: #111815;
-    }
-
-    .figure.tall img {
-      aspect-ratio: 3 / 2;
-    }
-
-    .figure figcaption {
-      min-height: 58px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 11px 14px;
-      border-top: 1px solid var(--line);
-    }
-
-    .figure figcaption span {
-      color: var(--muted);
-      font-size: 11px;
-    }
-
-    .figure figcaption strong {
-      color: var(--ink-soft);
-      font-size: 12px;
-      font-weight: 700;
-    }
-
-    .gallery-side {
-      display: grid;
-      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 16px;
-    }
-
-    .gallery-side .figure {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .gallery-side .figure img {
-      flex: 1 1 auto;
-      min-height: 0;
-      height: auto;
-    }
-
-    .requirements-layout {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(340px, 0.8fr);
-      gap: 56px;
-      align-items: start;
-    }
-
-    .requirement-list {
-      border-top: 1px solid var(--line-strong);
-    }
-
-    .requirement-item {
-      display: grid;
-      grid-template-columns: 150px minmax(0, 1fr);
-      gap: 28px;
-      padding: 18px 0;
-      border-bottom: 1px solid var(--line);
-    }
-
-    .requirement-item dt {
-      color: var(--ink);
-      font-size: 13px;
-      font-weight: 750;
-    }
-
-    .requirement-item dd {
-      margin: 0;
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.7;
-    }
-
-    .requirement-item dd strong {
-      display: block;
-      margin-bottom: 2px;
-      color: var(--ink-soft);
-      font-size: 13px;
-      font-weight: 650;
-    }
-
-    .setup-card {
-      overflow: hidden;
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
-      background: var(--surface);
-    }
-
-    .setup-card-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 13px 15px;
-      border-bottom: 1px solid var(--line);
-    }
-
-    .setup-card-head strong {
-      font-size: 13px;
-    }
-
-    .setup-card-head span {
-      color: var(--muted);
-      font-size: 10px;
-    }
-
-    .setup-card img {
-      display: block;
-      width: 100%;
-      height: auto;
-      background: #f3f3f3;
-    }
-
-    .setup-notes {
-      margin: 0;
-      padding: 15px 16px 17px;
-      border-top: 1px solid var(--line);
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.75;
-    }
-
-    .setup-notes strong {
-      color: var(--ink-soft);
-    }
-
-    .site-footer {
-      border-top: 1px solid var(--line);
-      background: #eceeeb;
-    }
-
-    .footer-inner {
-      min-height: 88px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 24px;
-      color: var(--muted);
-      font-size: 11px;
-    }
-
-    .footer-brand {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-    }
-
-    .footer-brand .brand-mark {
-      width: 27px;
-      height: 27px;
-      border-radius: 7px;
-    }
-
-    .footer-brand .brand-mark svg {
-      width: 14px;
-      height: 14px;
-    }
-
-    .footer-brand strong {
-      color: var(--ink-soft);
-      font-size: 12px;
-    }
-
-    .footer-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 18px;
-    }
-
-    .footer-links a {
-      color: var(--muted);
-      text-decoration: none;
-    }
-
-    .footer-links a:hover {
-      color: var(--accent-hover);
-      text-decoration: underline;
-    }
-
-    @media (max-width: 1040px) {
-      .site-nav {
-        gap: 0;
+  <link rel="preload" href="fonts/Manrope-Variable.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="screenshots/luna-player-compact.png" as="image" fetchpriority="high">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Luna Player">
+  <meta property="og:url" content="https://lunaplayer.xiangwhy.fun/">
+  <meta property="og:title" content="Luna Player（LunaPlayer）- Windows 视频播放器下载">
+  <meta property="og:description" content="支持 HDR10/HLG 原生输出、杜比视界识别、Anime4K、AI 实时字幕、HLS/m3u8、M4S 与 Bilibili 视频页解析的 Windows 本地及网络视频播放器。">
+  <meta property="og:image" content="https://lunaplayer.xiangwhy.fun/screenshots/luna-player-compact.png">
+  <meta property="og:image:alt" content="Luna Player 玻璃播放与原生 HDR 界面">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Luna Player（LunaPlayer）- Windows 视频播放器下载">
+  <meta name="twitter:description" content="支持 HDR10/HLG 原生输出、杜比视界识别、Anime4K、AI 实时字幕、HLS/m3u8、M4S 与 Bilibili 视频页解析的 Windows 视频播放器。">
+  <meta name="twitter:image" content="https://lunaplayer.xiangwhy.fun/screenshots/luna-player-compact.png">
+  <title>Luna Player（LunaPlayer）- Windows 视频播放器下载</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://lunaplayer.xiangwhy.fun/#website",
+        "url": "https://lunaplayer.xiangwhy.fun/",
+        "name": "Luna Player",
+        "alternateName": ["LunaPlayer", "Luna 播放器"],
+        "inLanguage": "zh-CN"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://lunaplayer.xiangwhy.fun/#software",
+        "name": "Luna Player",
+        "alternateName": ["LunaPlayer", "Luna 播放器"],
+        "url": "https://lunaplayer.xiangwhy.fun/",
+        "downloadUrl": "https://lunaplayer.xiangwhy.fun/LunaPlayer-Setup.exe",
+        "applicationCategory": "MultimediaApplication",
+        "applicationSubCategory": "Video Player",
+        "operatingSystem": "Windows 10, Windows 11",
+        "inLanguage": "zh-CN",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "CNY"
+        },
+        "description": "Luna Player（LunaPlayer）是面向 Windows 10/11 的本地与网络视频播放器，支持 HDR10/HLG 原生输出、杜比视界识别、Anime4K、Real-ESRGAN、AI 实时字幕、HLS/m3u8、M4S 和 Bilibili 视频页解析。",
+        "featureList": [
+          "本地视频播放",
+          "HDR10 / HLG 原生输出",
+          "Dolby Vision 识别与兼容渲染",
+          "HLS/m3u8 在线播放",
+          "M4S 直链与分离音轨播放",
+          "Bilibili BV 视频页解析",
+          "Anime4K 实时轻超分",
+          "Real-ESRGAN 高质量预处理",
+          "AI 实时字幕",
+          "Windows 10/11 x64"
+        ],
+        "image": "https://lunaplayer.xiangwhy.fun/screenshots/luna-player-compact.png"
       }
-
-      .hero {
-        grid-template-columns: minmax(0, 0.88fr) minmax(420px, 1.12fr);
-        gap: 36px;
-      }
-
-      h1 {
-        font-size: 42px;
-      }
-
-      .feature-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
-      .requirements-layout {
-        gap: 32px;
-      }
-    }
-
-    @media (max-width: 880px) {
-      .site-nav {
-        display: none;
-      }
-
-      .header-action {
-        margin-left: auto;
-      }
-
-      .hero {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 36px;
-        padding-block: 44px 52px;
-      }
-
-      .preview {
-        width: min(100%, 720px);
-      }
-
-      .section-heading {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 10px;
-      }
-
-      .changelog-entry {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 12px;
-      }
-
-      .changelog-meta {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-      }
-
-      .release-layout {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .release-panel {
-        display: grid;
-        grid-template-columns: minmax(180px, 0.65fr) minmax(0, 1.35fr);
-      }
-
-      .release-panel-head {
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        border-right: 1px solid rgba(255, 255, 255, 0.12);
-        border-bottom: 0;
-      }
-
-      .version-line {
-        display: block;
-      }
-
-      .version-line span {
-        display: block;
-        margin-top: 5px;
-      }
-
-      .gallery {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .gallery-side {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-rows: auto;
-      }
-
-      .gallery-side .figure img {
-        aspect-ratio: 16 / 10;
-      }
-
-      .requirements-layout {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .setup-card {
-        width: min(100%, 620px);
-      }
-    }
-
-    @media (max-width: 680px) {
-      html {
-        scroll-padding-top: 76px;
-      }
-
-      .container {
-        width: min(100% - 32px, 1180px);
-      }
-
-      .header-inner {
-        min-height: 62px;
-        gap: 12px;
-      }
-
-      .brand-copy span {
-        display: none;
-      }
-
-      .header-action {
-        min-height: 36px;
-        padding-inline: 11px;
-      }
-
-      .hero {
-        gap: 24px;
-        padding-block: 30px 24px;
-      }
-
-      h1 {
-        font-size: 36px;
-      }
-
-      .hero-subtitle {
-        margin: 4px 0 14px;
-        font-size: 18px;
-      }
-
-      .hero-lead {
-        font-size: 14px;
-        line-height: 1.7;
-      }
-
-      .hero-actions {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 8px;
-        margin-top: 24px;
-      }
-
-      .button {
-        width: 100%;
-        min-height: 46px;
-      }
-
-      .release-meta {
-        margin-top: 10px;
-      }
-
-      .preview-toolbar {
-        min-height: 42px;
-        flex-wrap: wrap;
-        padding: 8px 10px;
-      }
-
-      .preview figcaption {
-        display: none;
-      }
-
-      .section {
-        padding-block: 44px 56px;
-      }
-
-      h2 {
-        font-size: 26px;
-      }
-
-      .changelog-entry {
-        padding-block: 22px;
-      }
-
-      .changelog-version strong {
-        font-size: 22px;
-      }
-
-      .download-option {
-        grid-template-columns: 42px minmax(0, 1fr);
-        align-items: start;
-        gap: 14px;
-        padding: 20px;
-      }
-
-      .option-icon {
-        width: 42px;
-        height: 42px;
-      }
-
-      .download-button {
-        width: 100%;
-        grid-column: 1 / -1;
-        min-height: 44px;
-      }
-
-      .file-facts {
-        gap: 5px;
-      }
-
-      .file-facts li {
-        width: 100%;
-      }
-
-      .file-facts strong {
-        max-width: calc(100vw - 140px);
-      }
-
-      .release-panel {
-        display: block;
-      }
-
-      .release-panel-head {
-        display: block;
-        border-right: 0;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-      }
-
-      .version-line {
-        display: flex;
-      }
-
-      .feature-grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .feature {
-        min-height: auto;
-        padding: 20px;
-      }
-
-      .feature-icon {
-        margin-bottom: 14px;
-      }
-
-      .gallery-side {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .figure figcaption {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 3px;
-      }
-
-      .requirement-item {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 5px;
-      }
-
-      .footer-inner {
-        min-height: 112px;
-        align-items: flex-start;
-        flex-direction: column;
-        justify-content: center;
-        gap: 13px;
-      }
-    }
-
-    @media (max-width: 420px) {
-      .header-action svg {
-        display: none;
-      }
-
-      .version-line {
-        display: block;
-      }
-
-      .version-line span {
-        display: block;
-        margin-top: 4px;
-      }
-
-      .checksum-row {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 2px;
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      html {
-        scroll-behavior: auto;
-      }
-
-      *,
-      *::before,
-      *::after {
-        scroll-behavior: auto !important;
-        transition-duration: 0.01ms !important;
-      }
-    }
-  </style>
+    ]
+  }
+  </script>
+  <!-- 在百度搜索资源平台验证站点后，将 baidu-site-verification meta 标签放在这里。 -->
 </head>
 <body id="top">
   <a class="skip-link" href="#main">跳到主要内容</a>
+  <canvas id="media-field" aria-hidden="true"></canvas>
+  <div class="signal-column left" aria-hidden="true"></div>
+  <div class="signal-column right" aria-hidden="true"></div>
 
-  <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="Luna Player 首页">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.78-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z"/></svg>
-        </span>
-        <span class="brand-copy">
-          <strong>Luna Player</strong>
-          <span>WINDOWS MEDIA PLAYER</span>
-        </span>
+  <header class="site-header" data-header>
+    <a class="brand-lockup" href="#top" aria-label="Luna Player 首页">
+      <span class="brand-signal" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M7.7 5.2v13.6a1 1 0 0 0 1.53.85l10.7-6.8a1 1 0 0 0 0-1.7L9.23 4.35A1 1 0 0 0 7.7 5.2Z"/></svg>
+      </span>
+      <span class="brand-copy">
+        <strong>Luna Player</strong>
+        <small>MEDIA WORKSPACE</small>
+      </span>
+      <span class="brand-flight">WINDOWS / <span data-version-label>1.2.0</span></span>
+    </a>
+
+    <nav class="site-nav" aria-label="主导航">
+      <a href="#interface">界面</a>
+      <a href="#features">能力</a>
+      <a href="#downloads">下载</a>
+      <a href="#changelog">版本</a>
+    </nav>
+
+    <div class="header-actions">
+      <span class="version-pill"><i aria-hidden="true"></i> v<span data-version-label>1.2.0</span> LIVE</span>
+      <a class="header-download" href="#downloads">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>
+        <span>下载 Windows 版</span>
       </a>
-
-      <nav class="site-nav" aria-label="主导航">
-        <a href="#downloads">下载</a>
-        <a href="#changelog">更新</a>
-        <a href="#features">功能</a>
-        <a href="#screenshots">界面</a>
-        <a href="#requirements">运行环境</a>
-      </nav>
-
-      <a class="header-action" href="#downloads">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-          <path d="m7 10 5 5 5-5"/>
-          <path d="M12 15V3"/>
-        </svg>
-        下载
-      </a>
+      <button class="menu-toggle" type="button" aria-label="打开导航" aria-expanded="false" aria-controls="mobile-nav" data-menu-toggle>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
     </div>
   </header>
 
-  <main id="main">
-    <section class="container hero" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow">Windows 10 / 11 · 本地与在线视频</p>
-        <h1 id="hero-title">Luna Player</h1>
-        <p class="hero-subtitle">轻量、清晰，专注播放本身。</p>
-        <p class="hero-lead">
-          面向 Windows 的视频播放器，支持 HLS/m3u8 在线播放、Anime4K 实时轻超分、
-          Real-ESRGAN 高质量预处理、AI 实时字幕和低性能模式。界面默认浅色，也可随时切换深色。
-        </p>
+  <nav class="mobile-nav" id="mobile-nav" aria-label="移动端导航" data-mobile-nav>
+    <a href="#interface">界面</a>
+    <a href="#features">能力</a>
+    <a href="#downloads">下载</a>
+    <a href="#changelog">版本记录</a>
+    <a href="#requirements">运行环境</a>
+  </nav>
 
-        <div class="hero-actions" aria-label="下载 Luna Player">
-          <a class="button button-primary" id="hero-installer-link" href="LunaPlayer-Setup.exe" download data-download-kind="installer">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <path d="m7 10 5 5 5-5"/>
-              <path d="M12 15V3"/>
-            </svg>
-            <span class="button-copy">
-              <span>下载 Windows 安装版</span>
-              <small id="hero-installer-size">Windows x64 · 正在读取大小</small>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <div class="eyebrow" data-reveal>
+          <i aria-hidden="true"></i>
+          <span>WINDOWS MEDIA WORKSPACE / <span data-version-label>1.2.0</span></span>
+        </div>
+        <h1 class="hero-title" id="hero-title" data-reveal>
+          <span class="luna">LUNA</span>
+          <span class="player">PLAYER</span>
+        </h1>
+        <p class="hero-deck" data-reveal>把每一帧，<br>交给光。</p>
+        <p class="hero-description" data-reveal>
+          本地视频、HLS/m3u8、M4S 与 Bilibili 视频页，在同一块播放工作区里自然衔接。
+          HDR10/HLG 原生 D3D11 输出、杜比视界识别、Anime4K 与本地 AI 字幕，共同完成整条播放链路。
+        </p>
+        <div class="hero-actions" aria-label="下载 Luna Player" data-reveal>
+          <a class="download-primary" id="hero-installer-link" href="LunaPlayer-Setup.exe" download data-download-kind="installer">
+            <span class="download-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>
+            </span>
+            <span class="download-copy">
+              <strong>下载安装版</strong>
+              <small><span id="hero-installer-size">Windows x64 · 正在读取大小</span></small>
             </span>
           </a>
-          <a class="button button-secondary" id="hero-single-link" href="LunaPlayer-Single.exe" download data-download-kind="single">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/>
-              <path d="M14 2v6h6"/>
-              <path d="M12 18v-6"/>
-              <path d="m9 15 3 3 3-3"/>
-            </svg>
-            <span class="button-copy">
-              <span>单文件版</span>
-              <small id="hero-single-size">免安装 · 正在读取大小</small>
-            </span>
+          <a class="ghost-action" href="#interface">
+            查看播放界面
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </a>
         </div>
-
-        <div class="release-meta" role="status" aria-live="polite">
-          <span id="hero-version">正在读取最新版本...</span>
-          <span class="divider" aria-hidden="true">·</span>
-          <span id="hero-published">正在读取发布时间</span>
+        <div class="hero-meta" data-reveal>
+          <span><i aria-hidden="true"></i><span id="hero-version">最新版本读取中</span></span>
+          <span><i aria-hidden="true"></i>Windows 10 / 11 x64</span>
+          <span><i aria-hidden="true"></i>HDR10 · HLG · DOLBY VISION</span>
+          <span><i aria-hidden="true"></i><span id="hero-published">发布时间读取中</span></span>
         </div>
       </div>
 
-      <figure class="preview" aria-labelledby="preview-caption">
-        <div class="preview-toolbar">
-          <span class="preview-label">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect width="20" height="14" x="2" y="3" rx="2"/>
-              <path d="M8 21h8M12 17v4"/>
-            </svg>
-            界面预览
-          </span>
-          <div class="segmented" role="group" aria-label="选择界面预览主题">
-            <button type="button" data-preview-theme="light" aria-pressed="true">浅色</button>
-            <button type="button" data-preview-theme="dark" aria-pressed="false">深色</button>
+      <div class="hero-visual" data-reveal>
+        <div class="media-stage" id="media-stage">
+          <div class="stage-orbit" aria-hidden="true"></div>
+          <div class="stage-cross" aria-hidden="true"></div>
+          <div class="stage-coordinate coordinate-top">MEDIA SIGNAL / 31.2304 N 121.4737 E</div>
+          <div class="stage-coordinate coordinate-bottom">PLAYBACK ENGINE READY / LOCAL + NETWORK</div>
+
+          <div class="stage-back" aria-hidden="true">
+            <img src="screenshots/luna-player-dark.png" alt="" width="1280" height="720" loading="eager" decoding="async">
+          </div>
+
+          <figure class="stage-device">
+            <div class="stage-chrome">
+              <div class="chrome-controls" aria-hidden="true"><i></i><i></i><i></i></div>
+              <span class="chrome-title">LUNA PLAYER / MEDIA WORKSPACE</span>
+              <span class="chrome-status">ONLINE</span>
+            </div>
+            <div class="stage-screen">
+              <img id="hero-preview-image" src="screenshots/luna-player-compact.png" alt="Luna Player 玻璃播放控制层" width="1280" height="720" loading="eager" fetchpriority="high" decoding="async">
+            </div>
+          </figure>
+
+          <div class="stage-hud hud-subtitle" aria-hidden="true">
+            <span>NATIVE HDR / DOLBY VISION</span>
+            <strong>原生 HDR</strong>
+            <small>HDR10 · HLG · DV PROFILE</small>
+          </div>
+          <div class="stage-hud hud-render" aria-hidden="true">
+            <span>PLAYBACK MODE / GLASS</span>
+            <strong>无边框</strong>
+            <small>CLICK TO REVEAL CONTROLS</small>
+          </div>
+
+          <div class="stage-controls" role="group" aria-label="切换播放器界面预览">
+            <button class="preview-tab" type="button" data-preview-theme="glass" aria-pressed="true"><i aria-hidden="true"></i>GLASS</button>
+            <button class="preview-tab" type="button" data-preview-theme="hdr" aria-pressed="false"><i aria-hidden="true"></i>HDR</button>
+            <button class="preview-tab" type="button" data-preview-theme="workspace" aria-pressed="false"><i aria-hidden="true"></i>WORKSPACE</button>
+          </div>
+
+          <div class="stage-readout" aria-live="polite">
+            <span id="stage-view-label">GLASS PLAYBACK / BORDERLESS 16:9</span>
+            <strong>NATIVE HDR</strong>
           </div>
         </div>
-        <div class="preview-media">
-          <img id="preview-image" src="screenshots/luna-player-light.png" alt="Luna Player 浅色播放工作区" width="1248" height="768" loading="eager" fetchpriority="high" decoding="async">
-        </div>
-        <figcaption id="preview-caption">
-          <span id="preview-caption-text">浅色工作区 · 播放画面与控制台并列</span>
-          <span>1280 × 800</span>
-        </figcaption>
-      </figure>
+      </div>
+
+      <div class="hero-next" aria-hidden="true">
+        <span>SCROLL TO PLAY</span>
+        <span class="scroll-track"></span>
+      </div>
     </section>
 
-    <section class="section" id="downloads" aria-labelledby="downloads-title">
-      <div class="container">
+    <section class="signal-marquee" aria-label="产品关键能力">
+      <div class="marquee-track">
+        <span>LOCAL FILES</span>
+        <span>HLS / M3U8</span>
+        <span>M4S + AUDIO TRACK</span>
+        <span>BILIBILI PARSER</span>
+        <span>NATIVE HDR</span>
+        <span>DOLBY VISION</span>
+        <span>GLASS PLAYBACK</span>
+        <span>ANIME4K SHADER</span>
+        <span>REAL-ESRGAN 2X</span>
+        <span>AI SUBTITLES</span>
+        <span>LIGHT / DARK</span>
+        <span>LOCAL FILES</span>
+        <span>HLS / M3U8</span>
+        <span>M4S + AUDIO TRACK</span>
+        <span>BILIBILI PARSER</span>
+        <span>NATIVE HDR</span>
+        <span>DOLBY VISION</span>
+        <span>GLASS PLAYBACK</span>
+        <span>ANIME4K SHADER</span>
+        <span>REAL-ESRGAN 2X</span>
+        <span>AI SUBTITLES</span>
+        <span>LIGHT / DARK</span>
+      </div>
+    </section>
+
+    <section class="broadcast-section" id="features" aria-labelledby="features-title">
+      <div class="section-inner">
         <div class="section-heading">
-          <div>
-            <p class="section-kicker">Release</p>
-            <h2 id="downloads-title">选择适合你的版本</h2>
+          <div data-reveal>
+            <span class="section-index">01 / PLAYBACK SIGNAL</span>
+            <h2 id="features-title">一个播放器，<br>接住所有片源。</h2>
           </div>
-          <p class="section-summary">
-            安装版适合日常使用；单文件版和便携压缩包适合独立目录、移动存储或无安装场景。
-            页面会从 latest.json 读取当前版本、文件地址与大小。
+          <p data-reveal>
+            从本地硬盘到网络串流，Luna Player 把片源解析、音画同步、画面增强与字幕处理放进同一套工作流。
+            不用在不同工具之间搬运文件。
           </p>
         </div>
 
-        <div class="alert" id="download-alert" role="alert" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"/>
-            <path d="M12 8v4"/>
-            <path d="M12 16h.01"/>
-          </svg>
-          <div>
-            <strong id="download-alert-title">版本信息读取失败</strong>
-            <p id="download-alert-message">页面仍保留固定的下载入口。如果下载没有开始，请检查网络后刷新页面。</p>
+        <div class="capability-grid">
+          <article class="capability wide" data-reveal>
+            <span class="feature-number">01</span>
+            <div class="capability-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m10 9 5 3-5 3V9Z"/></svg>
+            </div>
+            <h3>本地与网络，无缝进入同一块画布</h3>
+            <p>
+              支持 MP4、MKV、WEBM、MOV、AVI、TS、FLV、WMV、M3U8 与 M4S。
+              HTTP/HTTPS 地址可直接粘贴播放，HLS 直播和点播共用一套控制层。
+            </p>
+            <div class="capability-tags">
+              <span class="capability-tag accent">LOCAL</span>
+              <span class="capability-tag">HLS</span>
+              <span class="capability-tag">M4S</span>
+              <span class="capability-tag">LIVE</span>
+              <span class="capability-tag">DRAG &amp; DROP</span>
+            </div>
+          </article>
+
+          <article class="capability" data-reveal>
+            <span class="feature-number">02</span>
+            <div class="capability-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 16.5V19h16v-2.5"/><path d="M7 16V9m4 7V5m4 11v-4m4 4V7"/></svg>
+            </div>
+            <h3>实时轻超分</h3>
+            <p>Anime4K GPU 着色器低延迟工作，适合动画与日常视频，并针对高性能负载提供手动开关。</p>
+            <div class="wave-bars" aria-hidden="true">
+              <i style="--bar:18"></i><i style="--bar:34"></i><i style="--bar:55"></i><i style="--bar:72"></i>
+              <i style="--bar:46"></i><i style="--bar:84"></i><i style="--bar:63"></i><i style="--bar:39"></i>
+              <i style="--bar:76"></i><i style="--bar:28"></i><i style="--bar:58"></i><i style="--bar:91"></i>
+            </div>
+          </article>
+
+          <article class="capability" data-reveal>
+            <span class="feature-number">03</span>
+            <div class="capability-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 14h8M10 17h4"/></svg>
+            </div>
+            <h3>AI 字幕，在画面里发生</h3>
+            <p>Whisper 增量识别播放中的语音，中、英、日、韩多语言可选，字幕直接叠加在视频画面内。</p>
+            <div class="subtitle-preview" aria-hidden="true">
+              <span>光落下来的时候，画面才开始呼吸。</span>
+              <span>WHEN LIGHT LANDS, THE FRAME BEGINS TO BREATHE.</span>
+            </div>
+          </article>
+
+          <article class="capability" data-reveal>
+            <span class="feature-number">04</span>
+            <div class="capability-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2"/></svg>
+            </div>
+            <h3>Bilibili 页面直接解析</h3>
+            <p>粘贴 BV 视频页，自动选择清晰度，并为分离的 M4S 视频轨配对独立音频轨。</p>
+            <div class="capability-tags">
+              <span class="capability-tag accent">BV URL</span>
+              <span class="capability-tag">AUTO MATCH</span>
+              <span class="capability-tag">AUDIO TRACK</span>
+            </div>
+          </article>
+
+          <article class="capability" data-reveal>
+            <span class="feature-number">05</span>
+            <div class="capability-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M5 19V9m7 10V5m7 14v-7"/><path d="m4 5 5-2 5 2 6-2v3l-6 2-5-2-5 2V5Z"/></svg>
+            </div>
+            <h3>老片，也值得再看一次</h3>
+            <p>Real-ESRGAN NCNN Vulkan 2x 预处理，为低码率和老片准备一条更高质量的独立处理路径。</p>
+            <div class="capability-tags">
+              <span class="capability-tag">2X UPSCALE</span>
+              <span class="capability-tag accent">VULKAN</span>
+            </div>
+          </article>
+
+          <article class="capability" data-reveal>
+            <span class="feature-number">06</span>
+            <div class="capability-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/><circle cx="12" cy="12" r="4"/></svg>
+            </div>
+            <h3>把系统压力留在后台</h3>
+            <p>自动检测 CPU 与内存，低性能设备默认关闭高开销增强；移动、缩放和播放控制仍保持轻快。</p>
+            <div class="capability-tags">
+              <span class="capability-tag">AUTO PROFILE</span>
+              <span class="capability-tag accent">LOW OVERHEAD</span>
+            </div>
+          </article>
+
+          <article class="capability full" data-reveal>
+            <span class="feature-number">07</span>
+            <div class="capability-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 7h6l2 3h8v9H4V7Z"/><path d="m9 14 2 2 4-4"/></svg>
+            </div>
+            <h3>HDR 与杜比视界，进入原生播放管线</h3>
+            <p>源流识别、色彩管理和 D3D11 原生输出在同一条管线完成；系统未开启 HDR 时自动回退到 SDR 色调映射。</p>
+            <div class="pipeline">
+              <div class="pipeline-step">
+                <span>01 / INPUT</span>
+                <strong>文件或 URL</strong>
+                <small>本地拖入、文件选择或粘贴网络地址</small>
+              </div>
+              <div class="pipeline-step">
+                <span>02 / RESOLVE</span>
+                <strong>识别动态范围</strong>
+                <small>HDR10、HLG、Dolby Vision Profile 与色彩元数据</small>
+              </div>
+              <div class="pipeline-step">
+                <span>03 / RENDER</span>
+                <strong>原生 D3D11 输出</strong>
+                <small>libmpv gpu-next + libplacebo，HDR 直出与 SDR 回退</small>
+              </div>
+              <div class="pipeline-step">
+                <span>04 / WATCH</span>
+                <strong>Flutter 控制层</strong>
+                <small>字幕、缩略图、倍速、全屏与原生画面点击同步就位</small>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="interface-section" id="interface" aria-labelledby="interface-title">
+      <div class="section-inner interface-layout">
+        <div class="interface-copy">
+          <span class="section-index" data-reveal>02 / INTERFACE</span>
+          <h2 id="interface-title" data-reveal>界面退后，<br>内容走近。</h2>
+          <p data-reveal>
+            玻璃模式把窗口收进视频比例，只保留浮起的控制层。切回完整工作区时，
+            播放舞台、HDR 状态与增强控制会重新展开，所有界面共享同一套信息层级。
+          </p>
+          <div class="view-list" role="group" aria-label="切换界面视图" data-reveal>
+            <button class="view-option" type="button" data-preview-theme="glass" aria-pressed="true">
+              <span>01</span>
+              <strong>玻璃播放</strong>
+              <small>无边框控制层</small>
+            </button>
+            <button class="view-option" type="button" data-preview-theme="hdr" aria-pressed="false">
+              <span>02</span>
+              <strong>原生 HDR</strong>
+              <small>HDR10 徽标</small>
+            </button>
+            <button class="view-option" type="button" data-preview-theme="workspace" aria-pressed="false">
+              <span>03</span>
+              <strong>完整工作区</strong>
+              <small>播放与增强</small>
+            </button>
           </div>
         </div>
 
-        <div class="release-layout">
+        <div class="interface-stage" data-reveal>
+          <div class="viewer-grid" aria-hidden="true"></div>
+          <figure class="viewer-frame">
+            <div class="stage-chrome">
+              <div class="chrome-controls" aria-hidden="true"><i></i><i></i><i></i></div>
+              <span class="chrome-title">LUNA PLAYER / INTERFACE VIEW</span>
+              <span class="chrome-status"><span id="viewer-status-label">GLASS</span></span>
+            </div>
+            <div class="viewer-screen">
+              <img class="viewer-image active" data-preview-image="glass" src="screenshots/luna-player-compact.png" alt="Luna Player 无边框玻璃播放控制层" width="1280" height="720" loading="lazy" decoding="async">
+              <img class="viewer-image" data-preview-image="hdr" src="screenshots/luna-player-dark.png" alt="Luna Player 播放 HDR10 视频并显示动态范围徽标" width="1280" height="720" loading="lazy" decoding="async">
+              <img class="viewer-image" data-preview-image="workspace" src="screenshots/luna-player-light.png" alt="Luna Player 完整播放工作区" width="1280" height="720" loading="lazy" decoding="async">
+            </div>
+          </figure>
+          <div class="viewer-meta" aria-live="polite">
+            <span id="viewer-caption">GLASS PLAYBACK / BORDERLESS 16:9</span>
+            <strong>WINDOWS 10 / 11</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="download-section" id="downloads" aria-labelledby="downloads-title">
+      <div class="section-inner">
+        <div class="release-head">
+          <div data-reveal>
+            <span class="release-kicker">03 / RELEASE CHANNEL</span>
+            <h2 id="downloads-title">选择你的<br>播放方式。</h2>
+          </div>
+          <div class="release-version" data-reveal>
+            <span>LATEST STABLE</span>
+            <strong id="release-version">v1.2.0</strong>
+          </div>
+        </div>
+
+        <div class="release-alert" id="download-alert" role="alert" hidden>
+          <strong id="download-alert-title">版本信息读取失败。</strong>
+          <span id="download-alert-message">页面仍保留固定下载入口，稍后刷新可重试。</span>
+        </div>
+
+        <div class="download-layout">
           <div>
-            <div class="download-group" aria-label="可下载版本">
-              <article class="download-option recommended">
-                <div class="option-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <path d="m7 10 5 5 5-5"/>
-                    <path d="M12 15V3"/>
-                  </svg>
+            <div class="download-rows">
+              <article class="download-row recommended" data-reveal>
+                <div class="download-row-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M12 8v8m0 0 3-3m-3 3-3-3"/></svg>
                 </div>
-                <div class="option-content">
-                  <div class="option-title">
-                    <h3>Windows 安装版</h3>
-                    <span class="badge">推荐</span>
+                <div class="download-row-copy">
+                  <div class="download-row-head">
+                    <strong>Windows 安装版</strong>
+                    <span class="download-badge">推荐</span>
                   </div>
-                  <p>安装到当前用户环境，创建开始菜单入口，支持应用内更新与卸载。</p>
-                  <ul class="file-facts">
-                    <li><span>文件</span><strong id="installer-file">LunaPlayer-Setup.exe</strong></li>
-                    <li><span>大小</span><strong id="installer-size">读取中...</strong></li>
-                    <li><span>平台</span><strong>x64</strong></li>
-                    <li><span>下载</span><strong id="installer-downloads">读取中...</strong></li>
-                  </ul>
+                  <p>自动建立开始菜单入口、文件关联与当前用户安装目录，适合日常长期使用。</p>
+                  <div class="download-fact">
+                    <span>文件 <strong id="installer-file">LunaPlayer-Setup.exe</strong></span>
+                    <span>大小 <strong id="installer-size">读取中</strong></span>
+                    <span>下载 <strong id="installer-downloads">读取中</strong></span>
+                  </div>
                 </div>
-                <a class="download-button" id="installer-link" href="LunaPlayer-Setup.exe" download aria-label="下载 Windows 安装版" data-download-kind="installer">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <path d="m7 10 5 5 5-5"/>
-                    <path d="M12 15V3"/>
-                  </svg>
+                <a class="download-row-action" id="installer-link" href="LunaPlayer-Setup.exe" download data-download-kind="installer">
                   下载
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>
                 </a>
               </article>
 
-              <article class="download-option">
-                <div class="option-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/>
-                    <path d="M14 2v6h6"/>
-                    <path d="M8 13h8M8 17h5"/>
-                  </svg>
+              <article class="download-row" data-reveal>
+                <div class="download-row-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6V3Z"/><path d="M15 3v5h4"/><path d="m9 15 2 2 4-4"/></svg>
                 </div>
-                <div class="option-content">
-                  <div class="option-title">
-                    <h3>单文件版</h3>
+                <div class="download-row-copy">
+                  <div class="download-row-head"><strong>单文件版</strong></div>
+                  <p>一个 EXE 直接运行，不写安装入口，适合放在移动硬盘或独立目录中。</p>
+                  <div class="download-fact">
+                    <span>文件 <strong id="single-file">LunaPlayer-Single.exe</strong></span>
+                    <span>大小 <strong id="single-size">读取中</strong></span>
+                    <span>下载 <strong id="single-downloads">读取中</strong></span>
                   </div>
-                  <p>只有一个 EXE，无需安装。首次运行会准备播放内核，之后直接启动。</p>
-                  <ul class="file-facts">
-                    <li><span>文件</span><strong id="single-file">LunaPlayer-Single.exe</strong></li>
-                    <li><span>大小</span><strong id="single-size">读取中...</strong></li>
-                    <li><span>形式</span><strong>免安装</strong></li>
-                    <li><span>下载</span><strong id="single-downloads">读取中...</strong></li>
-                  </ul>
                 </div>
-                <a class="download-button secondary" id="single-link" href="LunaPlayer-Single.exe" download aria-label="下载单文件版" data-download-kind="single">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <path d="m7 10 5 5 5-5"/>
-                    <path d="M12 15V3"/>
-                  </svg>
+                <a class="download-row-action secondary" id="single-link" href="LunaPlayer-Single.exe" download data-download-kind="single">
                   下载
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>
                 </a>
               </article>
 
-              <article class="download-option">
-                <div class="option-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24">
-                    <path d="m7.5 4.27 9 5.15"/>
-                    <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
-                    <path d="m3.3 7 8.7 5 8.7-5"/>
-                    <path d="M12 22V12"/>
-                  </svg>
+              <article class="download-row" data-reveal>
+                <div class="download-row-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="m4 7 8 5 8-5-8-4-8 4Z"/><path d="m4 12 8 5 8-5M4 17l8 5 8-5"/></svg>
                 </div>
-                <div class="option-content">
-                  <div class="option-title">
-                    <h3>便携压缩包</h3>
+                <div class="download-row-copy">
+                  <div class="download-row-head"><strong>便携压缩包</strong></div>
+                  <p>完整解压目录，包含全部运行组件，也用于应用内更新和问题排查。</p>
+                  <div class="download-fact">
+                    <span>文件 <strong id="archive-file">LunaPlayer-Portable.zip</strong></span>
+                    <span>大小 <strong id="archive-size">读取中</strong></span>
+                    <span>下载 <strong id="archive-downloads">读取中</strong></span>
                   </div>
-                  <p>解压后使用，适合固定目录、多设备传递或保留独立运行环境。</p>
-                  <ul class="file-facts">
-                    <li><span>文件</span><strong id="archive-file">LunaPlayer-Portable.zip</strong></li>
-                    <li><span>大小</span><strong id="archive-size">读取中...</strong></li>
-                    <li><span>形式</span><strong>ZIP 压缩包</strong></li>
-                    <li><span>下载</span><strong id="archive-downloads">读取中...</strong></li>
-                  </ul>
                 </div>
-                <a class="download-button secondary" id="archive-link" href="LunaPlayer-Portable.zip" download aria-label="下载便携压缩包" data-download-kind="portable">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <path d="m7 10 5 5 5-5"/>
-                    <path d="M12 15V3"/>
-                  </svg>
+                <a class="download-row-action secondary" id="archive-link" href="LunaPlayer-Portable.zip" download data-download-kind="portable">
                   下载
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>
                 </a>
               </article>
             </div>
 
-            <details class="checksum">
-              <summary>查看 SHA-256 文件校验值</summary>
+            <details class="checksum-panel">
+              <summary>查看文件 SHA-256 校验值</summary>
               <div class="checksum-body">
                 <div class="checksum-row">
-                  <span>安装版</span>
-                  <code id="installer-sha">正在读取...</code>
+                  <div><span>安装版</span><code id="installer-sha">正在读取...</code></div>
+                  <button class="copy-hash" type="button" data-copy-target="installer-sha" aria-label="复制安装版 SHA-256">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/></svg>
+                  </button>
                 </div>
                 <div class="checksum-row">
-                  <span>单文件版</span>
-                  <code id="single-sha">正在读取...</code>
+                  <div><span>单文件版</span><code id="single-sha">正在读取...</code></div>
+                  <button class="copy-hash" type="button" data-copy-target="single-sha" aria-label="复制单文件版 SHA-256">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/></svg>
+                  </button>
                 </div>
                 <div class="checksum-row">
-                  <span>便携包</span>
-                  <code id="archive-sha">正在读取...</code>
+                  <div><span>便携压缩包</span><code id="archive-sha">正在读取...</code></div>
+                  <button class="copy-hash" type="button" data-copy-target="archive-sha" aria-label="复制便携压缩包 SHA-256">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/></svg>
+                  </button>
                 </div>
               </div>
             </details>
-
-            <noscript>
-              <p class="noscript-note">当前未启用 JavaScript，版本详情不会自动更新；上方固定下载链接仍可使用。</p>
-            </noscript>
           </div>
 
-          <aside class="release-panel" aria-labelledby="release-panel-title">
+          <aside class="release-panel" aria-labelledby="release-panel-title" data-reveal>
             <div class="release-panel-head">
-              <p id="release-panel-title">最新版本</p>
-              <div class="version-line">
-                <strong id="release-version">v—</strong>
-                <span id="release-channel">Windows x64 正式版</span>
+              <div>
+                <span class="release-label">CURRENT RELEASE</span>
+                <strong id="release-panel-title">v1.2.0</strong>
               </div>
+              <span class="release-channel">STABLE</span>
             </div>
-            <div class="release-panel-body">
-              <h3>本次更新</h3>
-              <p id="notes" aria-live="polite">正在读取更新说明...</p>
-              <div class="release-panel-footer">
-                <span id="release-date">发布时间读取中</span>
-                <a href="latest.json">
-                  版本清单
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M15 3h6v6"/>
-                    <path d="M10 14 21 3"/>
-                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                  </svg>
-                </a>
-              </div>
-            </div>
+            <p class="release-notes" id="notes">正在读取当前版本更新说明...</p>
+            <time class="release-date" id="release-date">发布时间读取中</time>
+            <a class="release-panel-link" href="latest.json">
+              查看版本清单
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
+            </a>
           </aside>
         </div>
       </div>
     </section>
 
-    <section class="section" id="features" aria-labelledby="features-title">
-      <div class="container">
-        <div class="section-heading">
-          <div>
-            <p class="section-kicker">Capabilities</p>
-            <h2 id="features-title">播放、画面与字幕，各司其职</h2>
-          </div>
-          <p class="section-summary">
-            不牺牲播放器的直接感。常用能力保持可见，性能与画质选项按需启用。
-          </p>
+    <section class="changelog-section" id="changelog" aria-labelledby="changelog-title">
+      <div class="section-inner changelog-layout">
+        <div class="changelog-heading">
+          <span class="section-index" data-reveal>04 / RELEASE LOG</span>
+          <h2 id="changelog-title" data-reveal>每次更新，<br>都有记录。</h2>
+          <p data-reveal>界面、播放内核、字幕和更新系统的变化按发布时间整理。当前版本记录来自站点版本清单。</p>
+          <a href="version-history.json" data-reveal>
+            读取完整版本记录
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M21 14v7H3V3h7"/></svg>
+          </a>
         </div>
-
-        <div class="feature-grid">
-          <article class="feature">
-            <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="4"/>
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
-              </svg>
+        <div class="timeline" id="version-history" aria-live="polite">
+          <article class="timeline-item">
+            <div class="timeline-meta">
+              <strong>v1.2.0</strong>
+              <time class="timeline-date" datetime="2026-12-11">2026.12.11</time>
+              <span class="timeline-current">CURRENT</span>
             </div>
-            <h3>默认浅色，随时切深色</h3>
-            <p>启动保持清晰明亮的浅色工作区，工具栏可一键切换深色主题。</p>
-          </article>
-
-          <article class="feature">
-            <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="m12 3-1.4 4.1a5 5 0 0 1-3.5 3.5L3 12l4.1 1.4a5 5 0 0 1 3.5 3.5L12 21l1.4-4.1a5 5 0 0 1 3.5-3.5L21 12l-4.1-1.4a5 5 0 0 1-3.5-3.5Z"/>
-              </svg>
-            </div>
-            <h3>Anime4K 实时轻超分</h3>
-            <p>播放过程中用 GPU 渲染提升线条与画面清晰度，适合动画和常规视频。</p>
-          </article>
-
-          <article class="feature">
-            <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <path d="m17 8-5-5-5 5"/>
-                <path d="M12 3v12"/>
-              </svg>
-            </div>
-            <h3>Real-ESRGAN 高质量预处理</h3>
-            <p>在播放前处理低清片源，适合需要更高分辨率与画面细节的本地视频。</p>
-          </article>
-
-          <article class="feature">
-            <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <rect width="18" height="14" x="3" y="5" rx="2"/>
-                <path d="M7 15h4M7 11h2M13 15h4M15 11h2"/>
-              </svg>
-            </div>
-            <h3>AI 实时字幕</h3>
-            <p>为缺少字幕的内容生成实时字幕，让本地与在线视频更容易跟上。</p>
-          </article>
-
-          <article class="feature">
-            <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="10"/>
-                <path d="M2 12h20"/>
-                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>
-              </svg>
-            </div>
-            <h3>HLS / m3u8 在线字幕</h3>
-            <p>播放在线流媒体并加载可用字幕，减少切换外部播放器的步骤。</p>
-          </article>
-
-          <article class="feature">
-            <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M12 14 4 6"/>
-                <path d="m4 6 8 14 2-7 7-2Z"/>
-                <path d="M3 3v6M6 3v3M3 6h6"/>
-              </svg>
-            </div>
-            <h3>低性能模式</h3>
-            <p>减少高开销处理，让核显、旧设备或高负载场景保持稳定播放。</p>
-          </article>
-
-          <article class="feature">
-            <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
-                <path d="m4 4 16 16"/>
-                <circle cx="12" cy="12" r="3"/>
-              </svg>
-            </div>
-            <h3>控制栏自动隐藏</h3>
-            <p>不操作时收起播放控件，把注意力留在画面，需要时移动鼠标即可恢复。</p>
-          </article>
-
-          <article class="feature">
-            <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <rect width="18" height="14" x="3" y="3" rx="2"/>
-                <path d="m10 8 5 3-5 3Z"/>
-                <path d="M8 21h8"/>
-              </svg>
-            </div>
-            <h3>纯播放框</h3>
-            <p>隐藏侧栏和次要工具，只保留视频、必要控制与专注的观看空间。</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="screenshots" aria-labelledby="screenshots-title">
-      <div class="container">
-        <div class="section-heading">
-          <div>
-            <p class="section-kicker">Interface</p>
-            <h2 id="screenshots-title">从完整工作区到紧凑播放</h2>
-          </div>
-          <p class="section-summary">
-            播放画面、控制台和媒体信息保持明确层级。窗口变窄时自动收敛为更适合播放的布局。
-          </p>
-        </div>
-
-        <div class="gallery">
-          <figure class="figure">
-            <img src="screenshots/luna-player-dark.png" alt="Luna Player 深色主题的完整播放工作区" width="1248" height="768" loading="lazy" decoding="async">
-            <figcaption>
-              <strong>深色工作区</strong>
-              <span>播放舞台、控制台与最近播放并列</span>
-            </figcaption>
-          </figure>
-          <div class="gallery-side">
-            <figure class="figure">
-              <img src="screenshots/luna-player-light.png" alt="Luna Player 浅色主题的播放工作区" width="1248" height="768" loading="lazy" decoding="async">
-              <figcaption>
-                <strong>浅色主题</strong>
-                <span>清晰的媒体与控制层级</span>
-              </figcaption>
-            </figure>
-            <figure class="figure tall">
-              <img src="screenshots/luna-player-compact.png" alt="Luna Player 紧凑窗口下的纯播放布局" width="872" height="552" loading="lazy" decoding="async">
-              <figcaption>
-                <strong>紧凑窗口</strong>
-                <span>保留画面与必要控制</span>
-              </figcaption>
-            </figure>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="changelog" aria-labelledby="changelog-title">
-      <div class="container">
-        <div class="section-heading">
-          <div>
-            <p class="section-kicker">版本记录</p>
-            <h2 id="changelog-title">每个版本的更新内容</h2>
-          </div>
-          <p class="section-summary">
-            按实际发布记录整理。1.1.5 和 1.1.6 没有独立发布，因此不单列版本。
-          </p>
-        </div>
-
-        <div class="changelog-list">
-          <article class="changelog-entry">
-            <div class="changelog-meta">
-              <div class="changelog-version">
-                <strong>v1.1.9</strong>
-                <span class="changelog-current">当前版本</span>
-              </div>
-              <time class="changelog-date" datetime="2026-12-06">2026-12-06</time>
-            </div>
-            <div class="changelog-body">
-              <h3>Bilibili 播放与玻璃模式完善</h3>
+            <div class="timeline-body">
+              <h3>原生 HDR 与杜比视界播放</h3>
               <ul>
-                <li>支持 Bilibili BV 视频页解析，自动选择清晰度并配对独立音频轨。</li>
-                <li>支持 M4S 直链播放与下载，并扩展 M4S 文件关联。</li>
-                <li>玻璃模式支持无视频启动和模式记忆，重启后恢复上次窗口模式。</li>
-                <li>玻璃顶栏新增“播放与增强”小窗，统一玻璃样式，并在底栏加入字幕开关。</li>
-                <li>更新检查接入统计接口，发布页新增下载统计与版本记录。</li>
-              </ul>
-            </div>
-          </article>
-
-          <article class="changelog-entry">
-            <div class="changelog-meta">
-              <div class="changelog-version">
-                <strong>v1.1.8</strong>
-              </div>
-              <time class="changelog-date" datetime="2026-12-06">2026-12-06</time>
-            </div>
-            <div class="changelog-body">
-              <h3>进度条拖动与发布页整理</h3>
-              <ul>
-                <li>进度条按下时先暂停播放，拖动过程中精确定位画面，松手后才恢复播放。</li>
-                <li>拖动前处于暂停状态时，松手后继续保持暂停。</li>
-                <li>按下进度条后隐藏悬停缩略图，拖动期间也不再显示，避免预览错位。</li>
-                <li>发布页顶部移除检测更新与累计下载统计，保留下载包卡片内的统计。</li>
-              </ul>
-            </div>
-          </article>
-
-          <article class="changelog-entry">
-            <div class="changelog-meta">
-              <div class="changelog-version">
-                <strong>v1.1.7</strong>
-              </div>
-              <time class="changelog-date" datetime="2026-12-06">2026-12-06</time>
-            </div>
-            <div class="changelog-body">
-              <h3>安装升级与下载缓存修正</h3>
-              <ul>
-                <li>安装器和安装界面明确显示版本号，并更准确地识别旧版安装位置。</li>
-                <li>自动在常用安装目录和磁盘目录中查找已有 Luna Player，便于覆盖升级。</li>
-                <li>网站下载链接加入版本参数，避免浏览器或缓存返回旧安装包。</li>
-              </ul>
-            </div>
-          </article>
-
-          <article class="changelog-entry">
-            <div class="changelog-meta">
-              <div class="changelog-version">
-                <strong>v1.1.4</strong>
-              </div>
-              <time class="changelog-date" datetime="2026-12-05">2026-12-05</time>
-            </div>
-            <div class="changelog-body">
-              <h3>浅色界面与玻璃播放</h3>
-              <ul>
-                <li>浅色界面改为更克制的中性灰白层级。</li>
-                <li>加入无边框玻璃播放，窗口按视频比例铺满画面。</li>
-                <li>玻璃播放支持点击画面唤出或收起控制层，并清理原生窗口帧。</li>
-                <li>移除重复的后台更新进度卡片，增强更新器对文件占用和辅助进程锁的处理。</li>
-              </ul>
-            </div>
-          </article>
-
-          <article class="changelog-entry">
-            <div class="changelog-meta">
-              <div class="changelog-version">
-                <strong>v1.1.3</strong>
-              </div>
-              <time class="changelog-date" datetime="2026-12-05">2026-12-05</time>
-            </div>
-            <div class="changelog-body">
-              <h3>更新下载与失败恢复</h3>
-              <ul>
-                <li>更新弹窗在下载期间保持打开，更新说明始终可见。</li>
-                <li>支持暂停和继续下载，并复用已经下载的未完成文件。</li>
-                <li>安装阶段增加文件占用冲突重试，更新失败后可以重新检测并继续下载。</li>
+                <li>视频输出改为 libmpv 原生 D3D11 子窗口，支持 HDR10 / HLG 直出。</li>
+                <li>识别 Dolby Vision Profile 与 Level，并在底部显示动态范围状态。</li>
+                <li>Flutter 控制层改为停靠布局，保留全屏、点击暂停与字幕控制。</li>
               </ul>
             </div>
           </article>
@@ -2028,52 +581,48 @@
       </div>
     </section>
 
-    <section class="section" id="requirements" aria-labelledby="requirements-title">
-      <div class="container">
-        <div class="section-heading">
-          <div>
-            <p class="section-kicker">System</p>
-            <h2 id="requirements-title">运行环境与更新方式</h2>
-          </div>
-          <p class="section-summary">
-            基础播放只需要 64 位 Windows。高质量超分和在线功能会使用对应硬件或网络能力。
-          </p>
-        </div>
-
-        <div class="requirements-layout">
-          <dl class="requirement-list">
+    <section class="requirements-section" id="requirements" aria-labelledby="requirements-title">
+      <div class="section-inner requirements-layout">
+        <div class="requirements-copy">
+          <span class="section-index" data-reveal>05 / SYSTEM</span>
+          <h2 id="requirements-title" data-reveal>装好，<br>开始播放。</h2>
+          <p data-reveal>无需管理员权限，安装版写入当前用户环境。客户端读取版本清单，并在校验 SHA-256 后完成更新。</p>
+          <dl class="requirement-list" data-reveal>
             <div class="requirement-item">
-              <dt>操作系统</dt>
-              <dd><strong>Windows 10 / Windows 11 x64</strong>建议保持系统与显卡驱动为较新版本。</dd>
+              <dt>SYSTEM</dt>
+              <dd>Windows 10 / 11 x64</dd>
             </div>
             <div class="requirement-item">
-              <dt>显卡渲染</dt>
-              <dd><strong>正常工作的显卡驱动</strong>Anime4K 实时轻超分依赖 GPU 渲染支持。</dd>
+              <dt>PLAYBACK</dt>
+              <dd>本地视频、HTTP/HTTPS、HLS/m3u8、M4S、Bilibili 视频页</dd>
             </div>
             <div class="requirement-item">
-              <dt>高质量预处理</dt>
-              <dd><strong>Vulkan 支持</strong>Real-ESRGAN 预处理需要可用的 Vulkan 环境；不启用时仍可正常播放。</dd>
+              <dt>DYNAMIC RANGE</dt>
+              <dd>HDR10 / HLG 原生 D3D11 输出，杜比视界 Profile / Level 识别，SDR 自动色调映射</dd>
             </div>
             <div class="requirement-item">
-              <dt>网络连接</dt>
-              <dd><strong>在线播放与更新</strong>HLS/m3u8、在线字幕、下载和应用内更新需要网络访问。</dd>
+              <dt>ENHANCEMENT</dt>
+              <dd>Anime4K、Real-ESRGAN、MEMC 与本地 Whisper 字幕均为手动开启</dd>
             </div>
             <div class="requirement-item">
-              <dt>安装与更新</dt>
-              <dd><strong>无需管理员权限</strong>安装版写入当前用户环境；客户端读取 latest.json 并在校验 SHA-256 后更新。</dd>
+              <dt>UPDATE</dt>
+              <dd>断点续传、SHA-256 校验、文件占用冲突重试</dd>
             </div>
           </dl>
+        </div>
 
-          <div class="setup-card">
-            <div class="setup-card-head">
-              <strong>中文安装向导</strong>
-              <span>Windows Installer</span>
+        <div class="setup-visual" data-reveal>
+          <figure class="setup-frame">
+            <div class="stage-chrome">
+              <div class="chrome-controls" aria-hidden="true"><i></i><i></i><i></i></div>
+              <span class="chrome-title">LUNA PLAYER / SETUP</span>
+              <span class="chrome-status">VERIFIED</span>
             </div>
             <img src="screenshots/luna-player-setup.png" alt="Luna Player 中文安装向导欢迎页面" width="612" height="471" loading="lazy" decoding="async">
-            <p class="setup-notes">
-              <strong>支持选择安装位置。</strong>
-              安装完成后可创建开始菜单与桌面快捷方式，并通过应用内更新获取后续版本。
-            </p>
+          </figure>
+          <div class="setup-caption">
+            <span>INSTALLER / CURRENT USER / NO ADMIN REQUIRED</span>
+            <strong id="setup-version-label">v1.2.0</strong>
           </div>
         </div>
       </div>
@@ -2081,265 +630,26 @@
   </main>
 
   <footer class="site-footer">
-    <div class="container footer-inner">
-      <div class="footer-brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.78-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z"/></svg>
-        </span>
-        <strong>Luna Player</strong>
-        <span>Windows 10 / 11 x64</span>
+    <div class="section-inner">
+      <div class="footer-top">
+        <div class="footer-brand-large">LUNA<br><span>PLAYER</span></div>
+        <nav class="footer-links" aria-label="页脚导航">
+          <a href="#interface">界面</a>
+          <a href="#features">能力</a>
+          <a href="#downloads">下载</a>
+          <a href="#changelog">版本记录</a>
+          <a href="latest.json">版本清单</a>
+          <a href="#top">返回顶部</a>
+        </nav>
       </div>
-      <nav class="footer-links" aria-label="页脚导航">
-        <a href="#downloads">下载</a>
-        <a href="#changelog">版本更新</a>
-        <a href="latest.json">版本清单</a>
-        <a href="#top">返回顶部</a>
-      </nav>
+      <div class="footer-meta">
+        <span>LUNA PLAYER / WINDOWS MEDIA WORKSPACE / <span data-version-label>1.2.0</span></span>
+        <span>© 2026 LUNA PLAYER · LOCAL PLAYBACK, CLEARLY.</span>
+      </div>
     </div>
   </footer>
 
-  <script>
-    (() => {
-      const previewButton = document.querySelector("[data-preview-theme]");
-      const themeButtons = [...document.querySelectorAll("[data-preview-theme]")];
-      const previewImage = document.getElementById("preview-image");
-      const previewCaptionText = document.getElementById("preview-caption-text");
-      const alertBox = document.getElementById("download-alert");
-      const alertTitle = document.getElementById("download-alert-title");
-      const alertMessage = document.getElementById("download-alert-message");
-      const previewData = {
-        light: {
-          src: "screenshots/luna-player-light.png",
-          alt: "Luna Player 浅色播放工作区",
-          caption: "浅色工作区 · 播放画面与控制台并列"
-        },
-        dark: {
-          src: "screenshots/luna-player-dark.png",
-          alt: "Luna Player 深色播放工作区",
-          caption: "深色工作区 · 播放画面与控制台并列"
-        }
-      };
-
-      const showAlert = (title, message) => {
-        alertTitle.textContent = title;
-        alertMessage.textContent = message;
-        alertBox.hidden = false;
-      };
-
-      if (previewButton && previewImage) {
-        themeButtons.forEach((button) => {
-          button.addEventListener("click", () => {
-            const selectedTheme = button.dataset.previewTheme;
-            const selectedPreview = previewData[selectedTheme];
-            if (!selectedPreview) return;
-
-            themeButtons.forEach((item) => {
-              item.setAttribute("aria-pressed", String(item === button));
-            });
-            previewImage.src = selectedPreview.src;
-            previewImage.alt = selectedPreview.alt;
-            previewCaptionText.textContent = selectedPreview.caption;
-          });
-        });
-      }
-
-      const formatBytes = (bytes) => {
-        const value = Number(bytes);
-        if (!Number.isFinite(value) || value <= 0) return "大小待确认";
-        const gib = value / (1024 ** 3);
-        if (gib >= 1) return `${gib.toFixed(2)} GB`;
-        return `${(value / (1024 ** 2)).toFixed(1)} MB`;
-      };
-
-      const formatDate = (value, longForm = false) => {
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return longForm ? "发布时间待确认" : "发布时间待确认";
-        return new Intl.DateTimeFormat("zh-CN", {
-          timeZone: "Asia/Shanghai",
-          year: "numeric",
-          month: longForm ? "long" : "2-digit",
-          day: "2-digit",
-          ...(longForm ? { hour: "2-digit", minute: "2-digit", hour12: false } : {})
-        }).format(date);
-      };
-
-      const setText = (id, value) => {
-        const element = document.getElementById(id);
-        if (element) element.textContent = value;
-      };
-
-      const formatCount = (value) => {
-        const number = Number(value);
-        return Number.isFinite(number) && number >= 0
-          ? new Intl.NumberFormat("zh-CN").format(number)
-          : "0";
-      };
-
-      const refreshStats = async () => {
-        try {
-          const response = await fetch("/api/v1/stats", { cache: "no-store" });
-          if (!response.ok) throw new Error(`stats: ${response.status}`);
-          const stats = await response.json();
-          const downloads = stats.downloads || {};
-          setText("installer-downloads", `${formatCount(downloads.installer)} 次`);
-          setText("single-downloads", `${formatCount(downloads.single)} 次`);
-          setText("archive-downloads", `${formatCount(downloads.portable)} 次`);
-        } catch {
-          setText("installer-downloads", "统计暂不可用");
-          setText("single-downloads", "统计暂不可用");
-          setText("archive-downloads", "统计暂不可用");
-        }
-      };
-
-      const trackDownload = (event) => {
-        const kind = event.currentTarget.dataset.downloadKind;
-        if (!kind) return;
-        const endpoint = `/api/v1/download/${kind}`;
-        const payload = new Blob(["download"], { type: "text/plain" });
-        if (navigator.sendBeacon) {
-          if (navigator.sendBeacon(endpoint, payload)) {
-            window.setTimeout(refreshStats, 900);
-            return;
-          }
-        }
-        void fetch(endpoint, {
-          method: "POST",
-          body: payload,
-          keepalive: true
-        }).then(() => window.setTimeout(refreshStats, 900)).catch(() => {});
-      };
-
-      document.querySelectorAll("[data-download-kind]").forEach((link) => {
-        link.addEventListener("click", trackDownload);
-      });
-      void refreshStats();
-      window.setInterval(refreshStats, 30_000);
-
-      const applyDownload = (linkId, fileId, url, cacheKey) => {
-        if (typeof url !== "string" || !url.trim()) return null;
-        const link = document.getElementById(linkId);
-        if (!link) return null;
-
-        try {
-          const resolved = new URL(url, document.baseURI);
-          if (!["http:", "https:"].includes(resolved.protocol)) return null;
-          if (cacheKey) resolved.searchParams.set("v", cacheKey);
-          const fileName = decodeURIComponent(resolved.pathname.split("/").pop() || "");
-          const dotIndex = fileName.lastIndexOf(".");
-          const downloadName = cacheKey && dotIndex > 0
-            ? `${fileName.slice(0, dotIndex)}-${cacheKey}${fileName.slice(dotIndex)}`
-            : fileName;
-          link.href = resolved.href;
-          if (fileName) {
-            link.setAttribute("download", downloadName);
-            setText(fileId, downloadName);
-          }
-          return resolved.href;
-        } catch {
-          return null;
-        }
-      };
-
-      const verifyDownloads = async (downloads) => {
-        const failed = [];
-        await Promise.all(downloads.map(async (item) => {
-          if (!item.url) return;
-          try {
-            const response = await fetch(item.url, { method: "HEAD", cache: "no-store" });
-            if (!response.ok) failed.push(item.name);
-          } catch {
-            failed.push(item.name);
-          }
-        }));
-
-        if (failed.length) {
-          showAlert(
-            "部分下载文件暂时不可用",
-            `${failed.join("、")}未通过可用性检查。你仍可重试下载；如仍失败，请稍后刷新页面。`
-          );
-        }
-      };
-
-      fetch("latest.json", { cache: "no-store" })
-        .then((response) => {
-          if (!response.ok) throw new Error(`latest.json: ${response.status}`);
-          return response.json();
-        })
-        .then((data) => {
-          const version = data.version ? `v${data.version}` : "版本待确认";
-          const installerUrl = applyDownload("hero-installer-link", null, data.installerDownloadUrl, data.version);
-          const singleHeroUrl = applyDownload("hero-single-link", null, data.singleDownloadUrl, data.version);
-          const installerFileUrl = applyDownload("installer-link", "installer-file", data.installerDownloadUrl, data.version);
-          const singleFileUrl = applyDownload("single-link", "single-file", data.singleDownloadUrl, data.version);
-          const archiveFileUrl = applyDownload("archive-link", "archive-file", data.downloadUrl, data.version);
-
-          setText("hero-version", `最新版本 ${version}`);
-          setText("hero-installer-size", `Windows x64 · ${formatBytes(data.installerSize)}`);
-          setText("hero-single-size", `免安装 · ${formatBytes(data.singleSize)}`);
-          setText("installer-size", formatBytes(data.installerSize));
-          setText("single-size", formatBytes(data.singleSize));
-          setText("archive-size", formatBytes(data.archiveSize));
-          setText("installer-sha", data.installerSha256 || "未提供");
-          setText("single-sha", data.singleSha256 || "未提供");
-          setText("archive-sha", data.sha256 || "未提供");
-          setText("release-version", version);
-          setText("notes", data.notes || "暂无更新说明");
-
-          const publishedDate = formatDate(data.publishedAt, true);
-          const shortPublishedDate = formatDate(data.publishedAt);
-          setText("hero-published", shortPublishedDate);
-          setText("release-date", publishedDate);
-
-          void validatePreviewAssets();
-          void verifyDownloads([
-            { name: "安装版", url: installerFileUrl },
-            { name: "单文件版", url: singleFileUrl },
-            { name: "便携包", url: archiveFileUrl }
-          ]);
-
-          // Keep the hero links synchronized even if JSON uses new file names.
-          if (installerUrl && !installerFileUrl) {
-            const link = document.getElementById("installer-link");
-            if (link) link.href = installerUrl;
-          }
-          if (singleHeroUrl && !singleFileUrl) {
-            const link = document.getElementById("single-link");
-            if (link) link.href = singleHeroUrl;
-          }
-        })
-        .catch(() => {
-          setText("hero-version", "版本信息读取失败");
-          setText("hero-published", "仍可使用固定下载入口");
-          setText("notes", "暂时无法读取线上更新信息。如果下载未开始，请检查网络后刷新页面。");
-          showAlert(
-            "版本信息读取失败",
-            "页面仍保留固定的安装版、单文件版和便携包入口。如果下载没有开始，请检查网络后重试。"
-          );
-        });
-
-      const validatePreviewAssets = async () => {
-        const failedImages = [];
-        await Promise.all(Object.entries(previewData).map(async ([theme, preview]) => {
-          try {
-            const response = await fetch(preview.src, { method: "HEAD", cache: "no-store" });
-            if (!response.ok) failedImages.push(theme === "light" ? "浅色预览" : "深色预览");
-          } catch {
-            failedImages.push(theme === "light" ? "浅色预览" : "深色预览");
-          }
-        }));
-
-        if (failedImages.length) {
-          showAlert(
-            "部分界面预览未能加载",
-            `${failedImages.join("、")}暂时不可用，下载入口不受影响。`
-          );
-        }
-      };
-
-      window.addEventListener("offline", () => {
-        showAlert("当前处于离线状态", "版本信息与下载可能无法加载，请恢复网络后刷新页面。");
-      });
-    })();
-  </script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js" defer></script>
 </body>
 </html>

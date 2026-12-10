@@ -43,7 +43,13 @@ $releaseSite = Join-Path $root "release-site"
 New-Item -ItemType Directory -Path $releaseSite -Force | Out-Null
 $staticAssets = @(
     "index.html"
+    "styles.css"
+    "app.js"
+    "favicon.svg"
     "Caddyfile"
+    "robots.txt"
+    "sitemap.xml"
+    "fonts\Manrope-Variable.ttf"
     "screenshots\luna-player-dark.png"
     "screenshots\luna-player-light.png"
     "screenshots\luna-player-compact.png"

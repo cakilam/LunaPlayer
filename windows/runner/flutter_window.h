@@ -31,6 +31,10 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
+  // Native child window used by libmpv for direct D3D11/HDR output.
+  HWND video_host_window_ = nullptr;
+  HWND video_input_window_ = nullptr;
+
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
 };

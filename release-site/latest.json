@@ -1,14 +1,14 @@
 {
-    "version":  "1.1.9",
-    "publishedAt":  "2026-12-06T06:02:11.0079833Z",
-    "notes":  "支持 Bilibili 视频页解析、M4S 直链与分离音视频；玻璃模式可在空媒体启动时恢复并使用玻璃控制栏，新增字幕开关，并完善更新与下载统计。",
+    "version":  "1.2.0",
+    "publishedAt":  "2026-12-10T19:46:28.6681836Z",
+    "notes":  "视频输出升级为 libmpv 原生 D3D11 子窗口，支持 HDR10 / HLG 直出，识别并标注 Dolby Vision Profile，同时保留 Flutter 控制层、全屏和字幕能力。",
     "downloadUrl":  "LunaPlayer-Portable.zip",
-    "sha256":  "ae37f5bc225c4c1bd597ee782786b52681e899dee706246f4f21015a5fd47fe7",
-    "archiveSize":  173304778,
+    "sha256":  "e68b95732003d6caf2c93f9243223e60ae3ec1c6b66e1b78033b3b4701d22f61",
+    "archiveSize":  209890859,
     "singleDownloadUrl":  "LunaPlayer-Single.exe",
-    "singleSha256":  "22f7412fb048526080eecfe6fbb9170f91392f6d4341c67b59ce9720ad1edaff",
-    "singleSize":  173371392,
+    "singleSha256":  "077f1e86d520ad72844ce64f8b654b8255d7557dfc43eb7c8b89a73f5e53255d",
+    "singleSize":  209957376,
     "installerDownloadUrl":  "LunaPlayer-Setup.exe",
-    "installerSha256":  "2790629c3ec6dddb6814872c55bf2ef9dfcad4bf51ab8cd6a4cd8fb053bd2bcc",
-    "installerSize":  138612059
+    "installerSha256":  "f7b0926fc935983687ab9a99cc653bf084702d5b1988566133270dd3eb540b2f",
+    "installerSize":  165092987
 }

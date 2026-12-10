@@ -57,6 +57,25 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Replace media_kit's 2023 libmpv with a build that provides gpu-next,
+# libplacebo, D3D11, and Dolby Vision metadata handling.
+set(LUNA_PROJECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(LUNA_MPV_RUNTIME
+  "${LUNA_PROJECT_ROOT}/.build/native/mpv/libmpv-2.dll")
+add_custom_target(luna_hdr_mpv_runtime ALL
+  COMMAND powershell.exe
+    -NoProfile
+    -ExecutionPolicy Bypass
+    -File "${LUNA_PROJECT_ROOT}/tools/fetch_hdr_mpv.ps1"
+  BYPRODUCTS "${LUNA_MPV_RUNTIME}"
+  WORKING_DIRECTORY "${LUNA_PROJECT_ROOT}"
+  VERBATIM
+)
+add_dependencies(${BINARY_NAME} luna_hdr_mpv_runtime)
+list(FILTER PLUGIN_BUNDLED_LIBRARIES
+  EXCLUDE REGEX "[/\\\\]libmpv-2\\.dll$")
+list(APPEND PLUGIN_BUNDLED_LIBRARIES "${LUNA_MPV_RUNTIME}")
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

@@ -1,13 +1,16 @@
 # Luna Player
 
-一个面向 Windows 的轻量 Flutter 视频播放器。界面使用深色工作台布局，播放内核基于
-`media_kit` / libmpv，可直接播放本地视频和 HTTP/HTTPS 的 `m3u8` / `m4s` 媒体。
+一个面向 Windows 的轻量混合架构视频播放器。Flutter 负责工作台、控制层和设置界面，
+视频画面由 libmpv 通过原生 D3D11 子窗口直接输出，可直接播放本地视频和
+HTTP/HTTPS 的 `m3u8` / `m4s` 媒体。
 
 ## 功能
 
 - 本地视频：MP4、MKV、WEBM、MOV、AVI、M4V、TS、FLV、WMV、M3U8、M4S
 - 网络播放：HTTP / HTTPS，包含 HLS 直播与点播、M4S 直链，以及 Bilibili 视频页自动解析
 - 分离音视频：支持为 M4S 视频轨追加独立音频轨，Bilibili 页面会自动配对视频轨与音频轨
+- 原生 HDR：HDR10 / HLG 通过 libmpv `gpu-next`、D3D11 和 libplacebo 直接输出
+- 杜比视界：识别 Dolby Vision Profile / Level，并标注动态范围兼容状态
 - 自研播放控制：播放/暂停、进度、音量、倍速、±10 秒、全屏
 - 单击视频画面播放/暂停，双击进入或退出全屏
 - MEMC 平滑插帧：使用 libmpv 内建插值与显示同步，适用于本地和网络视频
@@ -36,6 +39,27 @@
 | `M` | 静音切换 |
 | `F` / `F11` | 进入或退出全屏 |
 | `Esc` | 退出全屏 |
+
+## 百度收录
+
+发布站已经包含百度可抓取的静态正文、`robots.txt`、`sitemap.xml`、
+canonical、Open Graph 和 `SoftwareApplication` 结构化数据。首次收录仍需在
+[百度搜索资源平台](https://ziyuan.baidu.com/) 完成站点验证：
+
+1. 添加站点 `https://lunaplayer.xiangwhy.fun/`。
+2. 选择 HTML 标签验证，把百度提供的 `baidu-site-verification` meta 标签放到
+   `release-site/index.html` 中对应注释的位置。
+3. 验证通过后提交 sitemap：`https://lunaplayer.xiangwhy.fun/sitemap.xml`。
+4. 在“普通收录”中获取推送 token，然后运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File .\tools\submit_baidu_url.ps1 `
+  -Token "百度推送token"
+```
+
+也可以先设置 `BAIDU_TOKEN` 环境变量，再运行脚本而不传 `-Token`。更新
+`release-site` 后需要同步部署到服务器，否则百度抓取到的仍是旧版本。
 
 ## 开发与构建
 
